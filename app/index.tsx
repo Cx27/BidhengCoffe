@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
 import {
@@ -8,6 +8,8 @@ import {
   MENU_CATEGORIES,
   type MenuCategory,
 } from "@/constants/menu";
+import { fetchCoffeeMenu } from "../services/coffeeService";
+import { CoffeeItem as ApiCoffeeItem } from "../types/coffee";
 import { useCart } from "./context/CartContext";
 import { useTheme } from "./context/ThemeContext";
 
@@ -17,6 +19,22 @@ export default function HomeScreen() {
   const { colors, isDark, toggleTheme } = useTheme();
   const [selectedCategory, setSelectedCategory] =
     useState<MenuCategory>("All");
+
+  // State untuk data dari API
+  const [apiItems, setApiItems] = useState<ApiCoffeeItem[]>([]);
+  const [apiError, setApiError] = useState<string | null>(null);
+
+  // Memanggil fetchCoffeeMenu dengan .then() dan .catch()
+  useEffect(() => {
+    fetchCoffeeMenu()
+      .then((res) => {
+        setApiItems(res.data);
+        console.log(res.message, "-", res.data.length, "item");
+      })
+      .catch((err) => {
+        setApiError(String(err));
+      });
+  }, []);
 
   const filteredMenu =
     selectedCategory === "All"
@@ -71,6 +89,13 @@ export default function HomeScreen() {
             />
           </Pressable>
         </View>
+
+        {/* Pesan error dari API (hanya tampil jika gagal) */}
+        {apiError && (
+          <Text style={{ color: "#DC2626", marginBottom: 12 }}>
+            Gagal memuat menu API: {apiError}
+          </Text>
+        )}
 
         <ScrollView
           horizontal
