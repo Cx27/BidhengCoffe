@@ -8,6 +8,7 @@ import {
   MENU_CATEGORIES,
   type MenuCategory,
 } from "@/constants/menu";
+import { useAuth } from "@/context/AuthContext";
 import { fetchCoffeeMenu } from "../services/coffeeService";
 import { CoffeeItem as ApiCoffeeItem } from "../types/coffee";
 import { useCart } from "./context/CartContext";
@@ -17,6 +18,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const { addToCart, totalItems, totalPrice } = useCart();
   const { colors, isDark, toggleTheme } = useTheme();
+  const { isGuest, signOut } = useAuth();
   const [selectedCategory, setSelectedCategory] =
     useState<MenuCategory>("All");
 
@@ -71,23 +73,81 @@ export default function HomeScreen() {
             </Text>
           </View>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Ubah tema"
-            onPress={toggleTheme}
-            style={{
-              padding: 8,
-              borderRadius: 20,
-              backgroundColor: colors.cardBg,
-              elevation: 2,
-            }}
-          >
-            <Ionicons
-              name={isDark ? "sunny" : "moon"}
-              size={22}
-              color={isDark ? "#F59E0B" : "#374151"}
-            />
-          </Pressable>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Nota dan Struk Online"
+              onPress={() => router.push("/orders" as any)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 4,
+                paddingHorizontal: 10,
+                paddingVertical: 7,
+                borderRadius: 16,
+                backgroundColor: colors.cardBg,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}
+            >
+              <Ionicons
+                name="receipt-outline"
+                size={16}
+                color={colors.primary}
+              />
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "700",
+                  color: colors.textPrimary,
+                }}
+              >
+                Struk
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isGuest ? "Keluar mode Guest" : "Keluar akun"}
+              onPress={signOut}
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 7,
+                borderRadius: 16,
+                backgroundColor: colors.cardBg,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "700",
+                  color: "#DC2626",
+                }}
+              >
+                {isGuest ? "Guest Out" : "Sign Out"}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Ubah tema"
+              onPress={toggleTheme}
+              style={{
+                padding: 8,
+                borderRadius: 20,
+                backgroundColor: colors.cardBg,
+                elevation: 2,
+              }}
+            >
+              <Ionicons
+                name={isDark ? "sunny" : "moon"}
+                size={20}
+                color={isDark ? "#F59E0B" : "#374151"}
+              />
+            </Pressable>
+          </View>
         </View>
 
         {/* Pesan error dari API (hanya tampil jika gagal) */}
