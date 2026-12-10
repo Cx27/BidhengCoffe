@@ -1,7 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 
 import {
   MENU_BIDHENG,
@@ -11,16 +17,17 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { fetchCoffeeMenu } from "../services/coffeeService";
 import { CoffeeItem as ApiCoffeeItem } from "../types/coffee";
-import { useCart } from "./context/CartContext";
+import { useCart, useDelivery } from "./context/CartContext";
 import { useTheme } from "./context/ThemeContext";
 
 export default function HomeScreen() {
   const router = useRouter();
   const { addToCart, totalItems, totalPrice } = useCart();
+  const { delivery, locationLoading, locationError, fetchCurrentLocation } =
+    useDelivery();
   const { colors, isDark, toggleTheme } = useTheme();
   const { isGuest, signOut } = useAuth();
-  const [selectedCategory, setSelectedCategory] =
-    useState<MenuCategory>("All");
+  const [selectedCategory, setSelectedCategory] = useState<MenuCategory>("All");
 
   // State untuk data dari API
   const [apiItems, setApiItems] = useState<ApiCoffeeItem[]>([]);
@@ -38,10 +45,21 @@ export default function HomeScreen() {
       });
   }, []);
 
+  // Otomatis mengambil lokasi GPS saat halaman Home pertama kali dibuka
+  useEffect(() => {
+    if (!delivery.location && !locationLoading && !locationError) {
+      void fetchCurrentLocation();
+    }
+  }, [delivery.location, locationLoading, locationError, fetchCurrentLocation]);
+
   const filteredMenu =
     selectedCategory === "All"
       ? MENU_BIDHENG
       : MENU_BIDHENG.filter((item) => item.category === selectedCategory);
+
+  const coordSummary = delivery.location
+    ? `Lat ${delivery.location.coords.latitude.toFixed(5)}, Lng ${delivery.location.coords.longitude.toFixed(5)}`
+    : null;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -51,12 +69,13 @@ export default function HomeScreen() {
           paddingHorizontal: 16,
         }}
       >
+        {/* HEADER BIDHENG COFFEE */}
         <View
           style={{
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            marginBottom: 12,
+            marginBottom: 10,
             marginTop: 40,
           }}
         >
@@ -150,6 +169,140 @@ export default function HomeScreen() {
           </View>
         </View>
 
+        {/* LOCATION BAR (DI BAWAH HEADER BIDHENG COFFEE & DI ATAS KATEGORI) */}
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            backgroundColor: colors.cardBg,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 12,
+            paddingHorizontal: 12,
+            paddingVertical: 9,
+            marginBottom: 14,
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Buka halaman alamat pengiriman"
+            onPress={() => router.push("/checkout/address")}
+            style={{
+              flex: 1,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <Ionicons name="location-sharp" size={20} color={colors.primary} />
+
+            <View style={{ flex: 1 }}>
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: "700",
+                  color: colors.textSecondary,
+                }}
+              >
+                Lokasi Pengantaran • Ketuk untuk atur alamat
+              </Text>
+
+              {locationLoading ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    marginTop: 2,
+                  }}
+                >
+                  <ActivityIndicator size="small" color={colors.primary} />
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                    }}
+                  >
+                    Mengambil lokasi GPS...
+                  </Text>
+                </View>
+              ) : delivery.addressText ? (
+                <>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 13,
+                      fontWeight: "700",
+                      color: colors.textPrimary,
+                      marginTop: 1,
+                    }}
+                  >
+                    {delivery.addressText}
+                  </Text>
+                  {coordSummary && (
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 11,
+                        color: colors.textSecondary,
+                        marginTop: 1,
+                      }}
+                    >
+                      {coordSummary}
+                      {typeof delivery.location?.coords.accuracy === "number"
+                        ? ` • ±${Math.round(delivery.location.coords.accuracy)}m`
+                        : ""}
+                    </Text>
+                  )}
+                </>
+              ) : (
+                <Text
+                  numberOfLines={2}
+                  style={{
+                    fontSize: 12,
+                    fontWeight: "600",
+                    color: "#DC2626",
+                    marginTop: 2,
+                  }}
+                >
+                  {locationError ??
+                    "Lokasi belum aktif • Ketuk untuk isi alamat"}
+                </Text>
+              )}
+            </View>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Refresh lokasi GPS"
+            onPress={() => void fetchCurrentLocation()}
+            disabled={locationLoading}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+              borderRadius: 10,
+              backgroundColor: colors.primary,
+              opacity: locationLoading ? 0.65 : 1,
+            }}
+          >
+            <Ionicons name="refresh" size={14} color="#FFFFFF" />
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: "700",
+                color: "#FFFFFF",
+              }}
+            >
+              GPS
+            </Text>
+          </Pressable>
+        </View>
+
         {/* Pesan error dari API (hanya tampil jika gagal) */}
         {apiError && (
           <Text style={{ color: "#DC2626", marginBottom: 12 }}>
@@ -157,6 +310,7 @@ export default function HomeScreen() {
           </Text>
         )}
 
+        {/* KATEGORI MENU */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}

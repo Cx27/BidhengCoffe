@@ -5,7 +5,7 @@ import * as SplashScreen from "expo-splash-screen";
 
 import { AnimatedSplashOverlay } from "@/components/animated-icon";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
-import { CartProvider } from "./context/CartContext";
+import { CartProvider, DeliveryProvider } from "./context/CartContext";
 import { ThemeProvider } from "./context/ThemeContext";
 
 SplashScreen.preventAutoHideAsync();
@@ -15,7 +15,7 @@ function RootLayoutNav() {
   const segments = useSegments();
   const router = useRouter();
 
-  // Route Guard: lindungi halaman privat BidhengCoffe (mendukung sesi login & mode Guest)
+  // Route Guard: Melindungi halaman privat BidhengCoffe (mendukung sesi login & mode Guest)
   useEffect(() => {
     if (isLoading) return;
 
@@ -27,7 +27,7 @@ function RootLayoutNav() {
     } else if (hasAccess && inAuthGroup) {
       router.replace("/");
     }
-  }, [session, isGuest, isLoading, segments]);
+  }, [session, isGuest, isLoading, segments, router]);
 
   // Tahan tampilan dengan spinner saat rehidrasi sesi dari SecureStore agar tidak flicker
   if (isLoading) {
@@ -64,7 +64,9 @@ export default function RootLayout() {
     <AuthProvider>
       <ThemeProvider>
         <CartProvider>
-          <RootLayoutNav />
+          <DeliveryProvider>
+            <RootLayoutNav />
+          </DeliveryProvider>
         </CartProvider>
       </ThemeProvider>
     </AuthProvider>

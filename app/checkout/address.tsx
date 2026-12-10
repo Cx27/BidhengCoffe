@@ -1,29 +1,566 @@
-import { useRouter } from "expo-router";
-import { Pressable, Text, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ScrollView,
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  Image,
+  ActivityIndicator,
+  StyleSheet,
+} from "react-native";
+import { router } from "expo-router";
+import * as DocumentPicker from "expo-document-picker";
+import { CameraView, useCameraPermissions, type CameraType } from "expo-camera";
+import { useDelivery } from "@/app/context/CartContext";
 
-export default function AddressScreen() {
-  const router = useRouter();
+export default function CheckoutAddressScreen() {
+  const {
+    delivery,
+    locationLoading,
+    locationError,
+    fetchCurrentLocation,
+    setAddressText,
+    setLandmarkNote,
+    setDeliveryNote,
+    setLocationPhotoUri,
+    setAttachedDoc,
+  } = useDelivery();
+
+  // Tahap 2: State kamera detail lokasi
+  const [cameraOpen, setCameraOpen] = useState<boolean>(false);
+  const [facing, setFacing] = useState<CameraType>("back");
+  const [capturing, setCapturing] = useState<boolean>(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [permission, requestPermission] = useCameraPermissions();
+  const cameraRef = useRef<CameraView | null>(null);
+
+  // Tahap 3: State status document picker
+  const [docError, setDocError] = useState<string | null>(null);
+
+  // Tahap 4: Validasi form
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Auto-fetch lokasi jika belum ada saat masuk ke halaman alamat
+  useEffect(() => {
+    if (
+      !delivery.location &&
+      !delivery.addressText &&
+      !locationLoading &&
+      !locationError
+    ) {
+      void fetchCurrentLocation();
+    }
+  }, [
+    delivery.location,
+    delivery.addressText,
+    locationLoading,
+    locationError,
+    fetchCurrentLocation,
+  ]);
+
+  // Pastikan sesi kamera tertutup saat keluar dari screen
+  useEffect(() => {
+    return () => {
+      setCameraOpen(false);
+    };
+  }, []);
+
+  async function handleOpenCamera() {
+    setCameraError(null);
+    if (!permission?.granted) {
+      const res = await requestPermission();
+      if (!res.granted) {
+        setCameraError(
+          "Izin kamera ditolak. Izinkan akses kamera untuk memotret detail lokasi.",
+        );
+        return;
+      }
+    }
+    setCameraOpen(true);
+  }
+
+  function handleToggleFacing() {
+    setFacing((prev) => (prev === "back" ? "front" : "back"));
+  }
+
+  async function handleTakePhoto() {
+    if (!cameraRef.current || capturing) return;
+    setCapturing(true);
+    setCameraError(null);
+
+    try {
+      const photo = await cameraRef.current.takePictureAsync({
+        quality: 0.7,
+      });
+      if (photo?.uri) {
+        setLocationPhotoUri(photo.uri);
+        setCameraOpen(false); // Unmount CameraView setelah foto diambil agar sesi kamera tidak menggantung
+      } else {
+        setCameraError("Foto gagal diambil. Coba ulangi.");
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Terjadi kesalahan saat memotret.";
+      setCameraError(msg);
+    } finally {
+      setCapturing(false);
+    }
+  }
+
+  async function handlePickDocument() {
+    setDocError(null);
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        multiple: false,
+        copyToCacheDirectory: true,
+      });
+
+      if (result.canceled) {
+        return;
+      }
+
+      const firstAsset = result.assets[0];
+      if (!firstAsset) {
+        setDocError("Dokumen tidak terbaca.");
+        return;
+      }
+
+      setAttachedDoc({
+        name: firstAsset.name,
+        size: firstAsset.size,
+        mimeType: firstAsset.mimeType,
+        uri: firstAsset.uri,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Gagal memilih dokumen.";
+      setDocError(msg);
+    }
+  }
+
+  function handleProceedToPayment() {
+    if (!delivery.addressText.trim()) {
+      setFormError(
+        "Alamat pengiriman wajib diisi (bisa otomatis dari GPS atau diketik manual).",
+      );
+      return;
+    }
+
+    setFormError(null);
+    setCameraOpen(false);
+    router.push("/checkout/payment");
+  }
 
   return (
-    <View
-      style={{
-        flex: 1,
-        padding: 20,
-        justifyContent: "center",
-        alignItems: "center",
-      }}
-    >
-      <Text style={{ fontSize: 20, fontWeight: "bold", marginBottom: 20 }}>
-        Form Alamat Pengiriman
-      </Text>
-      <Pressable
-        onPress={() => router.push("/checkout/payment")}
-        style={{ backgroundColor: "#7C2D12", padding: 12, borderRadius: 8 }}
-      >
-        <Text style={{ color: "#FFF", fontWeight: "bold" }}>
-          Lanjut ke Pembayaran
+    <ScrollView contentContainerStyle={styles.container}>
+      <Text style={styles.screenTitle}>Alamat Pengiriman</Text>
+
+      {/* TAHAP 1: GPS & AUTO-FILL ALAMAT */}
+      <View style={styles.card}>
+        <View style={styles.cardHeaderRow}>
+          <Text style={styles.cardTitle}>1. Lokasi GPS & Alamat</Text>
+          <Pressable
+            style={styles.smallBtn}
+            onPress={() => void fetchCurrentLocation()}
+            disabled={locationLoading}
+          >
+            <Text style={styles.smallBtnText}>
+              {locationLoading ? "Memuat..." : "Ambil GPS"}
+            </Text>
+          </Pressable>
+        </View>
+
+        {locationError && <Text style={styles.errorText}>{locationError}</Text>}
+
+        <Text style={styles.fieldLabel}>
+          Alamat Lengkap (Otomatis dari GPS / Edit Manual)
         </Text>
+        <TextInput
+          style={[styles.input, styles.multilineInput]}
+          value={delivery.addressText}
+          onChangeText={(val) => {
+            setAddressText(val);
+            if (formError) setFormError(null);
+          }}
+          placeholder="Contoh: Jl. Raya Tlogomas No. 246, Lowokwaru, Malang"
+          multiline
+        />
+
+        <Text style={styles.fieldLabel}>
+          Patokan / Detail Bangunan (Opsional)
+        </Text>
+        <TextInput
+          style={styles.input}
+          value={delivery.landmarkNote}
+          onChangeText={setLandmarkNote}
+          placeholder="Contoh: Kos kamar 6, gerbang besi hitam"
+        />
+
+        {delivery.location && (
+          <View style={styles.coordsBox}>
+            <Text style={styles.coordLine}>
+              Latitude: {delivery.location.coords.latitude}
+            </Text>
+            <Text style={styles.coordLine}>
+              Longitude: {delivery.location.coords.longitude}
+            </Text>
+            <Text style={styles.coordLine}>
+              Accuracy:{" "}
+              {typeof delivery.location.coords.accuracy === "number"
+                ? `${delivery.location.coords.accuracy} meter`
+                : "Tidak tersedia"}
+            </Text>
+          </View>
+        )}
+      </View>
+
+      {/* TAHAP 2: FOTO DETAIL LOKASI (EXPO-CAMERA) */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>2. Foto Detail Lokasi (Opsional)</Text>
+        <Text style={styles.helperText}>
+          Potret patokan titik antar (pagar, lobi, atau depan rumah) agar
+          pengantar mudah mengenali lokasi.
+        </Text>
+
+        {!permission ? (
+          <View style={styles.rowGap}>
+            <ActivityIndicator size="small" color="#7C2D12" />
+            <Text style={styles.helperText}>Memeriksa izin kamera...</Text>
+          </View>
+        ) : !permission.granted && cameraOpen ? (
+          <View style={styles.permissionBox}>
+            <Text style={styles.errorText}>
+              Aplikasi membutuhkan akses kamera.
+            </Text>
+            <Pressable
+              style={styles.secondaryBtn}
+              onPress={() => void requestPermission()}
+            >
+              <Text style={styles.secondaryBtnText}>Izinkan Kamera</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {cameraOpen && permission?.granted && (
+          <View style={styles.cameraWrapper}>
+            <CameraView
+              ref={cameraRef}
+              style={styles.cameraView}
+              facing={facing}
+            />
+            <View style={styles.cameraControls}>
+              <Pressable style={styles.ctrlBtn} onPress={handleToggleFacing}>
+                <Text style={styles.ctrlBtnText}>
+                  Kamera: {facing === "back" ? "Belakang" : "Depan"}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={[styles.ctrlBtn, styles.captureBtn]}
+                onPress={() => void handleTakePhoto()}
+                disabled={capturing}
+              >
+                <Text style={styles.captureBtnText}>
+                  {capturing ? "Menyimpan..." : "Ambil Foto"}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={styles.ctrlBtn}
+                onPress={() => setCameraOpen(false)}
+              >
+                <Text style={styles.ctrlBtnText}>Tutup</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+
+        {cameraError && <Text style={styles.errorText}>{cameraError}</Text>}
+
+        {delivery.locationPhotoUri ? (
+          <View style={styles.previewBox}>
+            <Image
+              source={{ uri: delivery.locationPhotoUri }}
+              style={styles.photoPreview}
+              resizeMode="cover"
+            />
+            <View style={styles.rowGap}>
+              <Pressable
+                style={styles.secondaryBtn}
+                onPress={() => void handleOpenCamera()}
+              >
+                <Text style={styles.secondaryBtnText}>Foto Ulang</Text>
+              </Pressable>
+              <Pressable
+                style={styles.dangerOutlineBtn}
+                onPress={() => setLocationPhotoUri(null)}
+              >
+                <Text style={styles.dangerOutlineText}>Hapus Foto</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          !cameraOpen && (
+            <Pressable
+              style={styles.secondaryBtn}
+              onPress={() => void handleOpenCamera()}
+            >
+              <Text style={styles.secondaryBtnText}>
+                Buka Kamera Detail Lokasi
+              </Text>
+            </Pressable>
+          )
+        )}
+      </View>
+
+      {/* TAHAP 3: CATATAN & LAMPIRAN DOKUMEN (EXPO-DOCUMENT-PICKER) */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>
+          3. Catatan & Lampiran Dokumen (Opsional)
+        </Text>
+
+        <Text style={styles.fieldLabel}>Catatan Tambahan Pengantaran</Text>
+        <TextInput
+          style={[styles.input, styles.multilineInput]}
+          value={delivery.deliveryNote}
+          onChangeText={setDeliveryNote}
+          placeholder="Contoh: Kurang gula, hubungi via chat saat sampai"
+          multiline
+        />
+
+        <Pressable
+          style={styles.secondaryBtn}
+          onPress={() => void handlePickDocument()}
+        >
+          <Text style={styles.secondaryBtnText}>
+            {delivery.attachedDoc
+              ? "Ganti File Lampiran"
+              : "Pilih Dokumen / Catatan File"}
+          </Text>
+        </Pressable>
+
+        {docError && <Text style={styles.errorText}>{docError}</Text>}
+
+        {delivery.attachedDoc && (
+          <View style={styles.docBox}>
+            <Text style={styles.docLine}>
+              Nama File: {delivery.attachedDoc.name}
+            </Text>
+            <Text style={styles.docLine}>
+              Ukuran:{" "}
+              {typeof delivery.attachedDoc.size === "number"
+                ? `${delivery.attachedDoc.size} bytes`
+                : "Tidak diketahui"}
+            </Text>
+            <Text style={styles.docLine}>
+              MIME Type: {delivery.attachedDoc.mimeType ?? "Tidak diketahui"}
+            </Text>
+            <Text style={styles.docUri} numberOfLines={2}>
+              URI: {delivery.attachedDoc.uri}
+            </Text>
+            <Pressable
+              style={styles.dangerOutlineBtn}
+              onPress={() => setAttachedDoc(null)}
+            >
+              <Text style={styles.dangerOutlineText}>Hapus Lampiran</Text>
+            </Pressable>
+          </View>
+        )}
+      </View>
+
+      {/* TAHAP 4: VALIDASI & LANJUT KE PEMBAYARAN */}
+      {formError && <Text style={styles.errorText}>{formError}</Text>}
+
+      <Pressable style={styles.primaryBtn} onPress={handleProceedToPayment}>
+        <Text style={styles.primaryBtnText}>Lanjut ke Pembayaran</Text>
       </Pressable>
-    </View>
+    </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    padding: 16,
+    paddingBottom: 32,
+    gap: 14,
+  },
+  screenTitle: {
+    fontSize: 20,
+    fontWeight: "700",
+    color: "#1C1917",
+  },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E7E5E4",
+    padding: 14,
+    gap: 10,
+  },
+  cardHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#7C2D12",
+  },
+  helperText: {
+    fontSize: 12,
+    color: "#57534E",
+  },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#292524",
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: "#D6D3D1",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: "#1C1917",
+    backgroundColor: "#FAFAF9",
+  },
+  multilineInput: {
+    minHeight: 72,
+    textAlignVertical: "top",
+  },
+  coordsBox: {
+    backgroundColor: "#F5F5F4",
+    borderRadius: 8,
+    padding: 10,
+    gap: 4,
+  },
+  coordLine: {
+    fontSize: 12,
+    color: "#292524",
+  },
+  permissionBox: {
+    gap: 8,
+  },
+  cameraWrapper: {
+    height: 300,
+    borderRadius: 12,
+    overflow: "hidden",
+    backgroundColor: "#000000",
+  },
+  cameraView: {
+    flex: 1,
+  },
+  cameraControls: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: 10,
+    backgroundColor: "rgba(0,0,0,0.65)",
+    gap: 8,
+  },
+  ctrlBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: "#292524",
+  },
+  ctrlBtnText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  captureBtn: {
+    backgroundColor: "#EA580C",
+  },
+  captureBtnText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  previewBox: {
+    gap: 10,
+  },
+  photoPreview: {
+    width: "100%",
+    height: 180,
+    borderRadius: 10,
+    backgroundColor: "#E7E5E4",
+  },
+  docBox: {
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+    borderRadius: 10,
+    padding: 10,
+    gap: 4,
+  },
+  docLine: {
+    fontSize: 12,
+    color: "#1C1917",
+  },
+  docUri: {
+    fontSize: 11,
+    color: "#57534E",
+  },
+  rowGap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  smallBtn: {
+    backgroundColor: "#7C2D12",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  smallBtnText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  secondaryBtn: {
+    borderWidth: 1,
+    borderColor: "#7C2D12",
+    borderRadius: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    alignItems: "center",
+    backgroundColor: "#FFF7ED",
+  },
+  secondaryBtnText: {
+    color: "#7C2D12",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  dangerOutlineBtn: {
+    borderWidth: 1,
+    borderColor: "#DC2626",
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    alignItems: "center",
+  },
+  dangerOutlineText: {
+    color: "#DC2626",
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  primaryBtn: {
+    backgroundColor: "#7C2D12",
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  primaryBtnText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  errorText: {
+    color: "#DC2626",
+    fontSize: 12,
+    fontWeight: "600",
+  },
+});
