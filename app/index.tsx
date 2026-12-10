@@ -95,38 +95,6 @@ export default function HomeScreen() {
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Nota dan Struk Online"
-              onPress={() => router.push("/orders" as any)}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 4,
-                paddingHorizontal: 10,
-                paddingVertical: 7,
-                borderRadius: 16,
-                backgroundColor: colors.cardBg,
-                borderWidth: 1,
-                borderColor: colors.border,
-              }}
-            >
-              <Ionicons
-                name="receipt-outline"
-                size={16}
-                color={colors.primary}
-              />
-              <Text
-                style={{
-                  fontSize: 12,
-                  fontWeight: "700",
-                  color: colors.textPrimary,
-                }}
-              >
-                Struk
-              </Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
               accessibilityLabel={isGuest ? "Keluar mode Guest" : "Keluar akun"}
               onPress={signOut}
               style={{
