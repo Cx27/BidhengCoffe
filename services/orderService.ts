@@ -1,77 +1,128 @@
-import { supabase } from '@/lib/supabase';
+import { supabase } from "@/lib/supabase";
+import { ReceiptItem } from "@/utils/receiptGenerator";
 
-export type OrderStatus = 'pending' | 'completed';
+export type OrderStatus = "pending" | "completed" | "LUNAS";
 
 export interface CoffeeOrder {
-    id: string;
-    user_id: string;
-    item_name: string;
-    quantity: number;
-    total_price: number;
-    status: OrderStatus;
-    created_at: string;
+  id: string;
+  user_id?: string | null;
+  customer_name?: string | null;
+  item_name?: string | null;
+  quantity?: number | null;
+  total_price?: number | null;
+  items: ReceiptItem[];
+  subtotal: number;
+  delivery_fee: number;
+  total_amount: number;
+  payment_method: string;
+  delivery_type: string;
+  address?: string | null;
+  notes?: string | null;
+  status: OrderStatus | string;
+  created_at: string;
 }
 
 export interface CreateCoffeeOrderInput {
-    userId: string;
-    itemName: string;
-    quantity: number;
-    totalPrice: number;
+  userId?: string | null;
+  customerName?: string | null;
+  items: ReceiptItem[];
+  subtotal: number;
+  deliveryFee: number;
+  totalAmount: number;
+  paymentMethod: string;
+  deliveryType: string;
+  address?: string | null;
+  notes?: string | null;
+  status?: OrderStatus | string;
 }
 
 // READ: Ambil pesanan milik user yang login (dilindungi RLS + filter user_id)
-export async function fetchCoffeeOrders(userId: string): Promise<CoffeeOrder[]> {
-    const { data, error } = await supabase
-        .from('coffee_orders')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
+export async function fetchCoffeeOrders(
+  userId?: string | null,
+): Promise<CoffeeOrder[]> {
+  let query = supabase
+    .from("coffee_orders")
+    .select("*")
+    .order("created_at", { ascending: false });
 
-    if (error) throw error;
-    return (data as CoffeeOrder[]) ?? [];
+  if (userId) {
+    query = query.eq("user_id", userId);
+  }
+
+  const { data, error } = await query;
+
+  if (error) throw error;
+  return (data as CoffeeOrder[]) ?? [];
 }
 
-// CREATE: Simpan pesanan baru ke tabel coffee_orders
-export async function createCoffeeOrder(input: CreateCoffeeOrderInput): Promise<CoffeeOrder> {
-    const { data, error } = await supabase
-        .from('coffee_orders')
-        .insert([
-            {
-                user_id: input.userId,
-                item_name: input.itemName,
-                quantity: input.quantity,
-                total_price: input.totalPrice,
-                status: 'pending',
-            },
-        ])
-        .select()
-        .single();
+// CREATE: Simpan pesanan lengkap beserta snapshot items & rincian pembayaran
+export async function createCoffeeOrder(
+  input: CreateCoffeeOrderInput,
+): Promise<CoffeeOrder> {
+  const safeItems = Array.isArray(input.items) ? input.items : [];
+  const totalQty = safeItems.reduce(
+    (sum, item) => sum + Number(item.quantity || 0),
+    0,
+  );
+  const summaryItemName =
+    safeItems.length === 1
+      ? safeItems[0].name
+      : safeItems.length > 1
+        ? `${safeItems[0].name} (+${safeItems.length - 1} menu lain)`
+        : "Pesanan Kopi Bidheng";
 
-    if (error) throw error;
-    return data as CoffeeOrder;
+  const rowPayload: Record<string, any> = {
+    customer_name: input.customerName ?? "Pelanggan Bidheng",
+    item_name: summaryItemName,
+    quantity: totalQty || 1,
+    total_price: Number(input.totalAmount || 0),
+    items: safeItems,
+    subtotal: Number(input.subtotal || 0),
+    delivery_fee: Number(input.deliveryFee || 0),
+    total_amount: Number(input.totalAmount || 0),
+    payment_method: input.paymentMethod || "QRIS",
+    delivery_type: input.deliveryType || "Pick-up",
+    address: input.address ?? null,
+    notes: input.notes ?? null,
+    status: input.status ?? "LUNAS",
+  };
+
+  if (input.userId) {
+    rowPayload.user_id = input.userId;
+  }
+
+  const { data, error } = await supabase
+    .from("coffee_orders")
+    .insert([rowPayload])
+    .select("*")
+    .single();
+
+  if (error) throw error;
+  return data as CoffeeOrder;
 }
 
-// UPDATE: Ubah status pesanan ('pending' <-> 'completed')
+// Alias supaya pemanggilan createOrder maupun createCoffeeOrder sama-sama jalan
+export const createOrder = createCoffeeOrder;
+
+// UPDATE: Ubah status pesanan
 export async function updateCoffeeOrderStatus(
-    orderId: string,
-    status: OrderStatus
+  orderId: string,
+  status: OrderStatus | string,
 ): Promise<void> {
-    const { error } = await supabase
-        .from('coffee_orders')
-        .update({ status })
-        .eq('id', orderId);
+  const { error } = await supabase
+    .from("coffee_orders")
+    .update({ status })
+    .eq("id", orderId);
 
-    if (error) throw error;
+  if (error) throw error;
 }
 
 // DELETE: Hapus data pesanan berdasarkan id
 export async function deleteCoffeeOrder(orderId: string): Promise<void> {
-    const { error } = await supabase
-        .from('coffee_orders')
-        .delete()
-        .eq('id', orderId);
+  const { error } = await supabase
+    .from("coffee_orders")
+    .delete()
+    .eq("id", orderId);
 
-    if (error) throw error;
+  if (error) throw error;
 }
-
-

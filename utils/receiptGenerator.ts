@@ -1,140 +1,144 @@
-import { Alert, Platform } from 'react-native';
-import * as Print from 'expo-print';
-import * as Sharing from 'expo-sharing';
-import { CoffeeOrder } from '@/services/orderService';
-
-export interface ReceiptMeta {
-  customerLabel: string;
-  customerEmail?: string | null;
-  isGuest?: boolean;
+// utils/receiptGenerator.ts
+export interface ReceiptItem {
+  name: string;
+  quantity: number;
+  price: number;
 }
 
-export function formatRupiah(amount: number): string {
-  return `Rp ${Number(amount || 0).toLocaleString('id-ID')}`;
+export interface ReceiptOrderData {
+  id: string;
+  customerName?: string;
+  items: ReceiptItem[];
+  subtotal: number;
+  deliveryFee?: number;
+  tax?: number;
+  totalAmount: number;
+  paymentMethod: string;
+  deliveryType: "Delivery" | "Pick-up" | string;
+  address?: string;
+  notes?: string;
+  createdAt?: string;
 }
 
-export function buildReceiptCode(order: CoffeeOrder): string {
-  const shortId = order.id ? order.id.slice(0, 6).toUpperCase() : 'BUILD0';
-  return `STRUK-BDH-${shortId}`;
-}
+export const formatRupiah = (amount: number): string => {
+  return `Rp ${Number(amount || 0).toLocaleString("id-ID")}`;
+};
 
-export function buildReceiptHtml(order: CoffeeOrder, meta: ReceiptMeta): string {
-  const receiptCode = buildReceiptCode(order);
-  const formattedDate = new Date(order.created_at).toLocaleString('id-ID', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+export const buildReceiptCode = (order?: {
+  id?: string | number | null;
+  receipt_code?: string | null;
+  order_code?: string | null;
+}): string => {
+  if (order?.receipt_code) return String(order.receipt_code);
+  if (order?.order_code) return String(order.order_code);
+  const rawId = order?.id ? String(order.id).replace(/[^a-zA-Z0-9]/g, "") : "";
+  const suffix = rawId ? rawId.slice(-6).toUpperCase() : "000000";
+  return `RCP-BC-${suffix}`;
+};
+
+export const generateCafeReceiptText = (order: ReceiptOrderData): string => {
+  const dateStr = order.createdAt
+    ? new Date(order.createdAt).toLocaleString("id-ID", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : new Date().toLocaleString("id-ID", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
+
+  const itemsSection = (order.items || [])
+    .map((item) => {
+      const lineTotal = item.price * item.quantity;
+      return `${item.name}\n  ${item.quantity}x @ ${formatRupiah(item.price)}  =  ${formatRupiah(lineTotal)}`;
+    })
+    .join("\n");
+
+  const deliveryFee = order.deliveryFee ?? 0;
+  const tax = order.tax ?? 0;
+
+  return [
+    "========================================",
+    "            BIDHENG COFFE               ",
+    "     Jl. Raya Tlogomas, Malang          ",
+    "========================================",
+    `No. Struk : ${buildReceiptCode({ id: order.id })}`,
+    `Tanggal   : ${dateStr}`,
+    `Pelanggan : ${order.customerName || "Guest Customer"}`,
+    `Layanan   : ${order.deliveryType}`,
+    `Metode    : ${order.paymentMethod}`,
+    "----------------------------------------",
+    itemsSection,
+    "----------------------------------------",
+    `Subtotal  : ${formatRupiah(order.subtotal)}`,
+    ...(deliveryFee > 0 ? [`Ongkir    : ${formatRupiah(deliveryFee)}`] : []),
+    ...(tax > 0 ? [`PB1 (10%) : ${formatRupiah(tax)}`] : []),
+    `TOTAL     : ${formatRupiah(order.totalAmount)}`,
+    "Status    : LUNAS (PAID)",
+    "========================================",
+    order.notes
+      ? `Catatan   : ${order.notes}\n----------------------------------------`
+      : "",
+    "   Terima kasih telah memesan di        ",
+    "          BIDHENG COFFE!                ",
+    "========================================",
+  ]
+    .filter(Boolean)
+    .join("\n");
+};
+
+export const generateCafeReceiptHTML = (order: ReceiptOrderData): string => {
+  const dateStr = new Date(order.createdAt || Date.now()).toLocaleString(
+    "id-ID",
+  );
+  const rows = (order.items || [])
+    .map(
+      (item) => `
+      <tr>
+        <td style="padding: 6px 0;">
+          <strong>${item.name}</strong><br/>
+          <small style="color:#666;">${item.quantity} x ${formatRupiah(item.price)}</small>
+        </td>
+        <td style="text-align:right; vertical-align:top; padding: 6px 0;">
+          ${formatRupiah(item.price * item.quantity)}
+        </td>
+      </tr>`,
+    )
+    .join("");
 
   return `
-    <!DOCTYPE html>
     <html>
-      <head>
-        <meta charset="utf-8" />
-        <style>
-          body {
-            font-family: 'Courier New', Courier, monospace;
-            background: #f5f5f4;
-            padding: 24px;
-            color: #18181b;
-          }
-          .receipt {
-            max-width: 360px;
-            margin: 0 auto;
-            background: #ffffff;
-            border: 1px dashed #27272a;
-            padding: 20px;
-          }
-          .center { text-align: center; }
-          .brand { font-size: 20px; font-weight: 800; letter-spacing: 1px; }
-          .muted { font-size: 11px; color: #52525b; }
-          .divider { border-top: 1px dashed #a1a1aa; margin: 12px 0; }
-          .row { display: flex; justify-content: space-between; font-size: 12px; margin: 6px 0; }
-          .total { font-size: 15px; font-weight: 800; }
-          .badge {
-            display: inline-block;
-            padding: 2px 8px;
-            font-size: 11px;
-            font-weight: 700;
-            border: 1px solid #18181b;
-            text-transform: uppercase;
-          }
-          .footer-note {
-            margin-top: 14px;
-            padding-top: 10px;
-            border-top: 1px dashed #a1a1aa;
-            font-size: 10px;
-            color: #71717a;
-            text-align: center;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="receipt">
-          <div class="center">
-            <div class="brand">BIDHENG COFFE</div>
-            <div class="muted">Malang • Tactical Brew &amp; Roastery</div>
-            <div class="muted" style="margin-top: 4px;">${receiptCode}</div>
+      <body style="font-family: monospace; padding: 24px; max-width: 380px; margin: auto; color: #1a1a1a;">
+        <div style="text-align:center; border-bottom: 2px dashed #333; padding-bottom: 12px;">
+          <h2 style="margin:0;">BIDHENG COFFE</h2>
+          <p style="margin:4px 0; font-size:12px;">Struk Pembayaran Resmi</p>
+        </div>
+        <div style="font-size:12px; margin: 12px 0; border-bottom: 1px dashed #999; padding-bottom: 8px;">
+          <div>No. Struk: <strong>${buildReceiptCode({ id: order.id })}</strong></div>
+          <div>Waktu    : ${dateStr}</div>
+          <div>Layanan  : ${order.deliveryType}</div>
+          <div>Bayar    : ${order.paymentMethod}</div>
+        </div>
+        <table style="width:100%; font-size:13px; border-collapse:collapse;">
+          ${rows}
+        </table>
+        <div style="border-top: 1px dashed #999; margin-top: 10px; padding-top: 8px; font-size:13px;">
+          <div style="display:flex; justify-content:space-between;">
+            <span>Subtotal</span><span>${formatRupiah(order.subtotal)}</span>
           </div>
-
-          <div class="divider"></div>
-
-          <div class="row"><span>Tanggal</span><span>${formattedDate}</span></div>
-          <div class="row"><span>Pemesan</span><span>${meta.customerLabel}</span></div>
-          ${meta.customerEmail
-      ? `<div class="row"><span>Akun</span><span>${meta.customerEmail}</span></div>`
-      : ''
-    }
-          <div class="row">
-            <span>Status</span>
-            <span class="badge">${order.status === 'completed' ? 'COMPLETED' : 'PENDING'}</span>
-          </div>
-
-          <div class="divider"></div>
-
-          <div class="row">
-            <span><strong>${order.item_name}</strong></span>
-            <span>x${order.quantity}</span>
-          </div>
-          <div class="row total">
-            <span>TOTAL BAYAR</span>
-            <span>${formatRupiah(order.total_price)}</span>
-          </div>
-
-          <div class="footer-note">
-            STRUK ONLINE FIKSI (MASA BUILD APLIKASI)<br/>
-            Terima kasih telah mampir di Bidheng Coffe!
+          ${
+            (order.deliveryFee ?? 0) > 0
+              ? `<div style="display:flex; justify-content:space-between;"><span>Ongkir</span><span>${formatRupiah(order.deliveryFee!)}</span></div>`
+              : ""
+          }
+          <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:15px; margin-top:6px; border-top:1px solid #333; padding-top:6px;">
+            <span>TOTAL</span><span>${formatRupiah(order.totalAmount)}</span>
           </div>
         </div>
+        <p style="text-align:center; font-size:11px; margin-top:20px; color:#555;">
+          STATUS: LUNAS • Terima kasih sudah ngopi!
+        </p>
       </body>
     </html>
   `;
-}
-
-export async function downloadOrderReceipt(
-  order: CoffeeOrder,
-  meta: ReceiptMeta
-): Promise<void> {
-  try {
-    const html = buildReceiptHtml(order, meta);
-
-    if (Platform.OS === 'web') {
-      await Print.printAsync({ html });
-      return;
-    }
-
-    const { uri } = await Print.printToFileAsync({ html });
-    const canShare = await Sharing.isAvailableAsync();
-
-    if (canShare) {
-      await Sharing.shareAsync(uri, {
-        mimeType: 'application/pdf',
-        dialogTitle: `Unduh ${buildReceiptCode(order)}`,
-        UTI: 'com.adobe.pdf',
-      });
-    } else {
-      Alert.alert('Struk Dibuat', `File struk tersimpan di:\n${uri}`);
-    }
-  } catch (error: any) {
-    Alert.alert('Gagal Mengunduh Struk', error?.message || 'Terjadi kesalahan saat membuat struk.');
-  }
-}
+};
