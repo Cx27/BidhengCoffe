@@ -1,391 +1,466 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
 import {
     ActivityIndicator,
-    Alert,
     FlatList,
-    Keyboard,
+    Modal,
+    Pressable,
     RefreshControl,
+    ScrollView,
+    Share,
     StyleSheet,
     Text,
-    TextInput,
-    TouchableOpacity,
     View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
-import { useAuth } from '@/context/AuthContext';
-import { useCart } from './context/CartContext';
+} from "react-native";
+
+import { useAuth } from "@/context/AuthContext";
+import { supabase } from "../lib/supabase";
 import {
-    CoffeeOrder,
-    createCoffeeOrder,
-    deleteCoffeeOrder,
-    fetchCoffeeOrders,
-    OrderStatus,
-    updateCoffeeOrderStatus,
-} from '@/services/orderService';
-import { buildReceiptCode, downloadOrderReceipt, formatRupiah } from '@/utils/receiptGenerator';
+    buildReceiptCode,
+    formatRupiah,
+    generateCafeReceiptText,
+    ReceiptItem,
+    ReceiptOrderData,
+} from "../utils/receiptGenerator";
+import { useTheme } from "./context/ThemeContext";
 
-export default function OrdersAndReceiptScreen() {
-    const { user, isGuest, signOut } = useAuth();
-    const cart = useCart() as any;
-    const cartItems: any[] = Array.isArray(cart?.items) ? cart.items : [];
+interface OrderRecord {
+  id: string;
+  user_id?: string | null;
+  customer_name?: string | null;
+  items?: any;
+  subtotal?: number | null;
+  delivery_fee?: number | null;
+  total_amount?: number | null;
+  payment_method?: string | null;
+  delivery_type?: string | null;
+  address?: string | null;
+  notes?: string | null;
+  status?: string | null;
+  created_at?: string | null;
+}
 
-    const [orders, setOrders] = useState<CoffeeOrder[]>([]);
-    const [loading, setLoading] = useState<boolean>(true);
-    const [refreshing, setRefreshing] = useState<boolean>(false);
-    const [submitting, setSubmitting] = useState<boolean>(false);
-    const [downloadingId, setDownloadingId] = useState<string | null>(null);
+export default function OrdersHistoryScreen() {
+  const router = useRouter();
+  const { user, isGuest } = useAuth();
+  const { colors } = useTheme();
 
-    const [itemName, setItemName] = useState<string>('');
-    const [quantityText, setQuantityText] = useState<string>('1');
-    const [totalPriceText, setTotalPriceText] = useState<string>('25000');
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<OrderRecord | null>(null);
 
-    const customerLabel =
-        user?.user_metadata?.callsign ||
-        user?.email?.split('@')[0] ||
-        (isGuest ? 'Guest Brew' : 'Customer');
+  const fetchOrdersHistory = useCallback(async () => {
+    try {
+      setErrorMsg(null);
+      let query = supabase
+        .from("coffee_orders")
+        .select("*")
+        .order("created_at", { ascending: false });
 
-    const loadOrders = useCallback(async () => {
-        if (!user?.id) {
-            setOrders([]);
-            setLoading(false);
-            setRefreshing(false);
-            return;
-        }
+      if (user?.id) {
+        query = query.eq("user_id", user.id);
+      }
 
-        try {
-            const rows = await fetchCoffeeOrders(user.id);
-            setOrders(rows);
-        } catch (error: any) {
-            Alert.alert('Gagal Memuat Pesanan', error?.message || 'Tidak dapat mengambil data dari Supabase.');
-        } finally {
-            setLoading(false);
-            setRefreshing(false);
-        }
-    }, [user?.id]);
+      const { data, error } = await query;
 
-    useEffect(() => {
-        setLoading(true);
-        loadOrders();
-    }, [loadOrders]);
+      if (error) {
+        throw error;
+      }
 
-    const handleRefresh = () => {
-        setRefreshing(true);
-        loadOrders();
+      setOrders(Array.isArray(data) ? data : []);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Gagal memuat riwayat pesanan.");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    void fetchOrdersHistory();
+  }, [fetchOrdersHistory]);
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    void fetchOrdersHistory();
+  };
+
+  const normalizeItems = (rawItems: any): ReceiptItem[] => {
+    if (!rawItems) return [];
+    let parsed = rawItems;
+    if (typeof rawItems === "string") {
+      try {
+        parsed = JSON.parse(rawItems);
+      } catch {
+        return [];
+      }
+    }
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((entry: any) => ({
+      name: entry?.name ?? entry?.product?.name ?? "Menu Kopi",
+      quantity: Number(entry?.quantity ?? 1),
+      price: Number(entry?.price ?? entry?.product?.price ?? 0),
+    }));
+  };
+
+  const mapToReceiptData = (record: OrderRecord): ReceiptOrderData => {
+    const normalizedItems = normalizeItems(record.items);
+    const computedSubtotal =
+      record.subtotal ??
+      normalizedItems.reduce((sum, it) => sum + it.price * it.quantity, 0);
+    const deliveryFee = Number(record.delivery_fee ?? 0);
+    const totalAmount = Number(
+      record.total_amount ?? computedSubtotal + deliveryFee,
+    );
+
+    return {
+      id: String(record.id),
+      customerName:
+        record.customer_name ||
+        user?.user_metadata?.full_name ||
+        user?.email ||
+        (isGuest ? "Guest Customer" : "Pelanggan Bidheng"),
+      items: normalizedItems,
+      subtotal: computedSubtotal,
+      deliveryFee,
+      totalAmount,
+      paymentMethod: record.payment_method || "QRIS",
+      deliveryType:
+        record.delivery_type || (record.address ? "Delivery" : "Pick-up"),
+      address: record.address || undefined,
+      notes: record.notes || undefined,
+      createdAt: record.created_at || undefined,
     };
+  };
 
-    const handleFillFromCart = () => {
-        if (cartItems.length === 0) {
-            Alert.alert('Keranjang Kosong', 'Tambahkan menu kopi terlebih dahulu di halaman utama.');
-            return;
-        }
+  const handleShareReceipt = async (record: OrderRecord) => {
+    const receiptData = mapToReceiptData(record);
+    const text = generateCafeReceiptText(receiptData);
+    await Share.share({
+      message: text,
+      title: `Struk ${buildReceiptCode(record)}`,
+    });
+  };
 
-        const summary = cartItems
-            .map((item) => `${item.name ?? item.title ?? 'Kopi Bidheng'} (${item.quantity ?? 1})`)
-            .join(', ');
-        const totalQty = cartItems.reduce((acc, item) => acc + Number(item.quantity ?? 1), 0);
-        const totalAmount = cartItems.reduce(
-            (acc, item) => acc + Number(item.price ?? 18000) * Number(item.quantity ?? 1),
-            0
-        );
-
-        setItemName(summary);
-        setQuantityText(String(totalQty || 1));
-        setTotalPriceText(String(totalAmount || 18000));
-    };
-
-    const handleCreateOrder = async () => {
-        if (!user?.id) {
-            Alert.alert(
-                'Mode Guest Aktif',
-                'Simpan riwayat ke database Supabase memerlukan akun login. Silakan login atau daftar dulu.'
-            );
-            return;
-        }
-
-        const cleanItemName = itemName.trim();
-        if (!cleanItemName) {
-            Alert.alert('Nama Item Kosong', 'Masukkan nama menu kopi atau catatan pesanan.');
-            return;
-        }
-
-        const qty = Math.max(1, parseInt(quantityText, 10) || 1);
-        const total = Math.max(0, parseInt(totalPriceText, 10) || 0);
-
-        try {
-            setSubmitting(true);
-            await createCoffeeOrder({
-                userId: user.id,
-                itemName: cleanItemName,
-                quantity: qty,
-                totalPrice: total,
-            });
-
-            setItemName('');
-            setQuantityText('1');
-            setTotalPriceText('25000');
-            Keyboard.dismiss();
-            await loadOrders();
-            Alert.alert('Nota Tersimpan', 'Pesanan & struk digital berhasil dicatat ke Supabase.');
-        } catch (error: any) {
-            Alert.alert('Gagal Menyimpan Pesanan', error?.message || 'Terjadi kesalahan saat insert.');
-        } finally {
-            setSubmitting(false);
-        }
-    };
-
-    const handleToggleStatus = async (order: CoffeeOrder) => {
-        const previousOrders = orders;
-        const nextStatus: OrderStatus = order.status === 'completed' ? 'pending' : 'completed';
-
-        setOrders((prev) =>
-            prev.map((row) => (row.id === order.id ? { ...row, status: nextStatus } : row))
-        );
-
-        try {
-            await updateCoffeeOrderStatus(order.id, nextStatus);
-        } catch (error: any) {
-            setOrders(previousOrders);
-            Alert.alert('Gagal Update Status', error?.message || 'Perubahan dikembalikan.');
-            loadOrders();
-        }
-    };
-
-    const handleDeleteOrder = async (orderId: string) => {
-        const previousOrders = orders;
-
-        setOrders((prev) => prev.filter((row) => row.id !== orderId));
-
-        try {
-            await deleteCoffeeOrder(orderId);
-        } catch (error: any) {
-            setOrders(previousOrders);
-            Alert.alert('Gagal Menghapus', error?.message || 'Data dikembalikan.');
-            loadOrders();
-        }
-    };
-
-    const handleDownloadReceipt = async (order: CoffeeOrder) => {
-        setDownloadingId(order.id);
-        await downloadOrderReceipt(order, {
-            customerLabel,
-            customerEmail: user?.email,
-            isGuest,
-        });
-        setDownloadingId(null);
-    };
-
-    const renderOrderItem = ({ item }: { item: CoffeeOrder }) => {
-        const isDone = item.status === 'completed';
-        const isDownloading = downloadingId === item.id;
-
-        return (
-            <View style={styles.receiptCard}>
-                <View style={styles.receiptTopRow}>
-                    <View>
-                        <Text style={styles.receiptCode}>{buildReceiptCode(item)}</Text>
-                        <Text style={styles.receiptDate}>
-                            {new Date(item.created_at).toLocaleString('id-ID', {
-                                dateStyle: 'medium',
-                                timeStyle: 'short',
-                            })}
-                        </Text>
-                    </View>
-
-                    <TouchableOpacity
-                        style={[styles.statusBadge, isDone ? styles.statusDone : styles.statusPending]}
-                        onPress={() => handleToggleStatus(item)}
-                    >
-                        <Text style={styles.statusBadgeText}>
-                            {isDone ? 'COMPLETED' : 'PENDING'}
-                        </Text>
-                    </TouchableOpacity>
-                </View>
-
-                <View style={styles.dashedLine} />
-
-                <View style={styles.itemRow}>
-                    <Text style={styles.itemTitle} numberOfLines={2}>
-                        {item.item_name}
-                    </Text>
-                    <Text style={styles.itemQty}>x{item.quantity}</Text>
-                </View>
-
-                <View style={styles.totalRow}>
-                    <Text style={styles.totalLabel}>TOTAL NOTA (SIMULASI BUILD)</Text>
-                    <Text style={styles.totalValue}>{formatRupiah(item.total_price)}</Text>
-                </View>
-
-                <View style={styles.actionRow}>
-                    <TouchableOpacity
-                        style={styles.downloadBtn}
-                        onPress={() => handleDownloadReceipt(item)}
-                        disabled={isDownloading}
-                    >
-                        {isDownloading ? (
-                            <ActivityIndicator size="small" color="#09090b" />
-                        ) : (
-                            <Text style={styles.downloadBtnText}>Download Struk</Text>
-                        )}
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                        style={styles.deleteBtn}
-                        onPress={() => handleDeleteOrder(item.id)}
-                    >
-                        <Text style={styles.deleteBtnText}>Hapus</Text>
-                    </TouchableOpacity>
-                </View>
-            </View>
-        );
-    };
+  const renderOrderItem = ({ item }: { item: OrderRecord }) => {
+    const itemList = normalizeItems(item.items);
+    const totalAmount =
+      item.total_amount ??
+      itemList.reduce((acc, cur) => acc + cur.price * cur.quantity, 0);
 
     return (
-        <SafeAreaView style={styles.safeArea}>
-            <View style={styles.container}>
-                <View style={styles.topBar}>
-                    <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-                        <Text style={styles.backBtnText}>← Menu Kopi</Text>
-                    </TouchableOpacity>
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.cardBg, borderColor: colors.border },
+        ]}
+      >
+        <View style={styles.receiptTopRow}>
+          <View>
+            <Text style={[styles.receiptCode, { color: colors.textPrimary }]}>
+              {buildReceiptCode(item)}
+            </Text>
+            <Text style={[styles.receiptDate, { color: colors.textSecondary }]}>
+              {item.created_at
+                ? new Date(item.created_at).toLocaleString("id-ID", {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })
+                : "Baru saja"}
+            </Text>
+          </View>
 
-                    <TouchableOpacity style={styles.signOutBtn} onPress={signOut}>
-                        <Text style={styles.signOutBtnText}>{isGuest ? 'Keluar Guest' : 'Sign Out'}</Text>
-                    </TouchableOpacity>
-                </View>
+          <View style={styles.paidBadge}>
+            <Text style={styles.paidBadgeText}>
+              {(item.status || "LUNAS").toUpperCase()}
+            </Text>
+          </View>
+        </View>
 
-                <View style={styles.userBanner}>
-                    <Text style={styles.bannerTitle}>Nota &amp; Struk Online BidhengCoffe</Text>
-                    <Text style={styles.bannerSub}>
-                        {isGuest
-                            ? 'Mode Guest • Login akun untuk menyimpan & mengisolasi nota di Supabase'
-                            : `Akun: ${customerLabel} (${user?.email ?? '-'})`}
-                    </Text>
-                </View>
+        <View style={styles.itemsPreview}>
+          {itemList.length > 0 ? (
+            itemList.map((prod, idx) => (
+              <Text
+                key={`${item.id}-${idx}`}
+                style={[styles.itemLine, { color: colors.textSecondary }]}
+              >
+                • {prod.name} ({prod.quantity}x) —{" "}
+                {formatRupiah(prod.price * prod.quantity)}
+              </Text>
+            ))
+          ) : (
+            <Text style={[styles.itemLine, { color: colors.textSecondary }]}>
+              Detail item transaksi tercatat
+            </Text>
+          )}
+        </View>
 
-                <View style={styles.formCard}>
-                    <View style={styles.formHeaderRow}>
-                        <Text style={styles.formLabel}>BUAT NOTA / PESANAN BARU</Text>
-                        {cartItems.length > 0 && (
-                            <TouchableOpacity onPress={handleFillFromCart}>
-                                <Text style={styles.fillCartLink}>Isi dari Keranjang ({cartItems.length})</Text>
-                            </TouchableOpacity>
-                        )}
-                    </View>
+        <View style={[styles.cardFooter, { borderTopColor: colors.border }]}>
+          <View>
+            <Text style={{ fontSize: 11, color: colors.textSecondary }}>
+              Total Bayar ({item.payment_method || "QRIS"})
+            </Text>
+            <Text style={[styles.totalText, { color: colors.primary }]}>
+              {formatRupiah(totalAmount)}
+            </Text>
+          </View>
 
-                    <TextInput
-                        style={styles.input}
-                        placeholder="Contoh: Kopi Tubruk Bidheng + V60 Gayo"
-                        placeholderTextColor="#71717a"
-                        value={itemName}
-                        onChangeText={setItemName}
-                    />
-
-                    <View style={styles.rowInputs}>
-                        <TextInput
-                            style={[styles.input, styles.halfInput]}
-                            placeholder="Qty"
-                            placeholderTextColor="#71717a"
-                            value={quantityText}
-                            onChangeText={setQuantityText}
-                            keyboardType="numeric"
-                        />
-                        <TextInput
-                            style={[styles.input, styles.halfInput]}
-                            placeholder="Total (Rp)"
-                            placeholderTextColor="#71717a"
-                            value={totalPriceText}
-                            onChangeText={setTotalPriceText}
-                            keyboardType="numeric"
-                        />
-                    </View>
-
-                    <TouchableOpacity
-                        style={[styles.submitBtn, submitting && styles.disabled]}
-                        onPress={handleCreateOrder}
-                        disabled={submitting}
-                    >
-                        {submitting ? (
-                            <ActivityIndicator size="small" color="#09090b" />
-                        ) : (
-                            <Text style={styles.submitBtnText}>Simpan &amp; Terbitkan Struk</Text>
-                        )}
-                    </TouchableOpacity>
-                </View>
-
-                {loading ? (
-                    <View style={styles.centerState}>
-                        <ActivityIndicator size="small" color="#fafafa" />
-                        <Text style={styles.stateText}>Menyinkronkan riwayat nota...</Text>
-                    </View>
-                ) : (
-                    <FlatList
-                        data={orders}
-                        keyExtractor={(item) => item.id}
-                        renderItem={renderOrderItem}
-                        contentContainerStyle={styles.listContent}
-                        refreshControl={
-                            <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#fafafa" />
-                        }
-                        ListEmptyComponent={
-                            <View style={styles.centerState}>
-                                <Text style={styles.stateTitle}>Belum ada nota tersimpan</Text>
-                                <Text style={styles.stateText}>
-                                    {isGuest
-                                        ? 'Masuk dengan akun terdaftar untuk melihat dan mengunduh struk pribadi Anda.'
-                                        : 'Buat pesanan baru di atas untuk menghasilkan struk digital yang bisa diunduh.'}
-                                </Text>
-                            </View>
-                        }
-                    />
-                )}
-            </View>
-        </SafeAreaView>
+          <Pressable
+            onPress={() => setSelectedOrder(item)}
+            style={[styles.viewReceiptBtn, { backgroundColor: colors.primary }]}
+          >
+            <Ionicons name="receipt-outline" size={15} color="#FFFFFF" />
+            <Text style={styles.viewReceiptBtnText}>Lihat Struk</Text>
+          </Pressable>
+        </View>
+      </View>
     );
+  };
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      {/* HEADER */}
+      <View style={styles.header}>
+        <Pressable
+          onPress={() => router.replace("/")}
+          style={[
+            styles.backBtn,
+            { backgroundColor: colors.cardBg, borderColor: colors.border },
+          ]}
+        >
+          <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
+        </Pressable>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
+            Riwayat Pesanan
+          </Text>
+          <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+            Arsip transaksi & struk pembayaran resmi
+          </Text>
+        </View>
+      </View>
+
+      {loading ? (
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={{ marginTop: 10, color: colors.textSecondary }}>
+            Memuat riwayat transaksi...
+          </Text>
+        </View>
+      ) : errorMsg ? (
+        <View style={styles.centerBox}>
+          <Text
+            style={{ color: "#DC2626", textAlign: "center", marginBottom: 12 }}
+          >
+            {errorMsg}
+          </Text>
+          <Pressable
+            onPress={fetchOrdersHistory}
+            style={[styles.viewReceiptBtn, { backgroundColor: colors.primary }]}
+          >
+            <Text style={styles.viewReceiptBtnText}>Coba Lagi</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <FlatList
+          data={orders}
+          keyExtractor={(item, idx) => String(item.id ?? idx)}
+          renderItem={renderOrderItem}
+          contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          }
+          ListEmptyComponent={
+            <View style={styles.centerBox}>
+              <Ionicons
+                name="cafe-outline"
+                size={48}
+                color={colors.textSecondary}
+              />
+              <Text
+                style={{
+                  fontSize: 16,
+                  fontWeight: "700",
+                  color: colors.textPrimary,
+                  marginTop: 12,
+                }}
+              >
+                Belum Ada Riwayat Pesanan
+              </Text>
+              <Text
+                style={{
+                  fontSize: 13,
+                  color: colors.textSecondary,
+                  textAlign: "center",
+                  marginTop: 4,
+                  marginBottom: 16,
+                }}
+              >
+                Struk digital akan tercatat otomatis di sini setelah Anda
+                menyelesaikan pembayaran.
+              </Text>
+              <Pressable
+                onPress={() => router.replace("/")}
+                style={[
+                  styles.viewReceiptBtn,
+                  { backgroundColor: colors.primary, paddingHorizontal: 18 },
+                ]}
+              >
+                <Text style={styles.viewReceiptBtnText}>
+                  Pesan Kopi Sekarang
+                </Text>
+              </Pressable>
+            </View>
+          }
+        />
+      )}
+
+      {/* MODAL PREVIEW STRUK RESMI DARI RIWAYAT */}
+      <Modal
+        visible={!!selectedOrder}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedOrder(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Struk Transaksi Resmi</Text>
+              <Pressable onPress={() => setSelectedOrder(null)}>
+                <Ionicons name="close" size={24} color="#374151" />
+              </Pressable>
+            </View>
+
+            <ScrollView style={styles.receiptPaper}>
+              <Text style={styles.receiptMono}>
+                {selectedOrder
+                  ? generateCafeReceiptText(mapToReceiptData(selectedOrder))
+                  : ""}
+              </Text>
+            </ScrollView>
+
+            {selectedOrder && (
+              <Pressable
+                onPress={() => void handleShareReceipt(selectedOrder)}
+                style={[styles.shareBtn, { backgroundColor: colors.primary }]}
+              >
+                <Ionicons name="share-outline" size={18} color="#FFFFFF" />
+                <Text style={styles.shareBtnText}>Bagikan / Simpan Struk</Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-    safeArea: { flex: 1, backgroundColor: '#09090b' },
-    container: { flex: 1, paddingHorizontal: 16, paddingTop: 8, maxWidth: 480, width: '100%', alignSelf: 'center' },
-    topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-    backBtn: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, backgroundColor: '#18181b', borderWidth: 1, borderColor: '#27272a' },
-    backBtnText: { color: '#fafafa', fontSize: 12, fontWeight: '700' },
-    signOutBtn: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, backgroundColor: '#18181b', borderWidth: 1, borderColor: '#3f3f46' },
-    signOutBtnText: { color: '#fbbf24', fontSize: 12, fontWeight: '700' },
-    userBanner: { marginBottom: 12 },
-    bannerTitle: { color: '#fafafa', fontSize: 18, fontWeight: '800' },
-    bannerSub: { color: '#a1a1aa', fontSize: 12, marginTop: 2 },
-    formCard: { backgroundColor: '#121215', borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#27272a', marginBottom: 14 },
-    formHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-    formLabel: { color: '#a1a1aa', fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
-    fillCartLink: { color: '#d97706', fontSize: 11, fontWeight: '700' },
-    input: { backgroundColor: '#18181b', color: '#fafafa', height: 40, borderRadius: 8, paddingHorizontal: 12, borderWidth: 1, borderColor: '#27272a', fontSize: 13, marginBottom: 8 },
-    rowInputs: { flexDirection: 'row', gap: 8 },
-    halfInput: { flex: 1 },
-    submitBtn: { backgroundColor: '#fafafa', height: 42, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
-    submitBtnText: { color: '#09090b', fontWeight: '800', fontSize: 13 },
-    disabled: { opacity: 0.5 },
-    listContent: { paddingBottom: 24 },
-    receiptCard: { backgroundColor: '#18181b', borderRadius: 12, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: '#27272a' },
-    receiptTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    receiptCode: { color: '#fafafa', fontSize: 13, fontWeight: '800' },
-    receiptDate: { color: '#71717a', fontSize: 11, marginTop: 2 },
-    statusBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
-    statusPending: { backgroundColor: '#422006' },
-    statusDone: { backgroundColor: '#052e16' },
-    statusBadgeText: { color: '#fafafa', fontSize: 10, fontWeight: '800' },
-    dashedLine: { borderTopWidth: 1, borderStyle: 'dashed', borderColor: '#3f3f46', marginVertical: 10 },
-    itemRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-    itemTitle: { color: '#fafafa', fontSize: 14, fontWeight: '700', flex: 1, marginRight: 8 },
-    itemQty: { color: '#d4d4d8', fontSize: 13, fontWeight: '700' },
-    totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-    totalLabel: { color: '#71717a', fontSize: 10, fontWeight: '700' },
-    totalValue: { color: '#fbbf24', fontSize: 15, fontWeight: '800' },
-    actionRow: { flexDirection: 'row', gap: 8 },
-    downloadBtn: { flex: 1, backgroundColor: '#fafafa', height: 38, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
-    downloadBtnText: { color: '#09090b', fontSize: 12, fontWeight: '800' },
-    deleteBtn: { paddingHorizontal: 14, height: 38, borderRadius: 8, justifyContent: 'center', alignItems: 'center', backgroundColor: '#27272a' },
-    deleteBtnText: { color: '#f87171', fontSize: 12, fontWeight: '700' },
-    centerState: { alignItems: 'center', marginTop: 28, paddingHorizontal: 16 },
-    stateTitle: { color: '#fafafa', fontSize: 14, fontWeight: '700', marginBottom: 4 },
-    stateText: { color: '#71717a', fontSize: 12, textAlign: 'center', lineHeight: 17 },
+  container: { flex: 1 },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingTop: 48,
+    paddingBottom: 12,
+  },
+  backBtn: {
+    padding: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  headerTitle: { fontSize: 20, fontWeight: "800" },
+  centerBox: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 28,
+    marginTop: 40,
+  },
+  card: {
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 12,
+    borderWidth: 1,
+  },
+  receiptTopRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    marginBottom: 10,
+  },
+  receiptCode: { fontSize: 15, fontWeight: "800" },
+  receiptDate: { fontSize: 12, marginTop: 2 },
+  paidBadge: {
+    backgroundColor: "#DCFCE7",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  paidBadgeText: { color: "#166534", fontSize: 11, fontWeight: "800" },
+  itemsPreview: { marginBottom: 10, gap: 3 },
+  itemLine: { fontSize: 13 },
+  cardFooter: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    borderTopWidth: 1,
+    paddingTop: 10,
+  },
+  totalText: { fontSize: 16, fontWeight: "800" },
+  viewReceiptBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  viewReceiptBtnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 13 },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "center",
+    padding: 20,
+  },
+  modalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 16,
+    maxHeight: "82%",
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  modalTitle: { fontSize: 17, fontWeight: "800", color: "#111827" },
+  receiptPaper: {
+    backgroundColor: "#F9FAFB",
+    borderRadius: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    marginBottom: 14,
+  },
+  receiptMono: {
+    fontFamily: "monospace",
+    fontSize: 12,
+    lineHeight: 18,
+    color: "#111827",
+  },
+  shareBtn: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 10,
+  },
+  shareBtnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 15 },
 });
