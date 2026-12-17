@@ -39,3 +39,17 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+modul6-6e193-firebase-adminsdk-fbsvc-9e1e81b937.json
+
+# Secrets & Firebase Admin SDK
+*firebase-adminsdk*.json
+modul6-6e193-firebase-adminsdk-fbsvc-9e1e81b937.json
+.env
+.env*.local
+*.jks
+*.keystore
+
+# Expo & Build artifacts
+.expo/
+dist/
+web-build/

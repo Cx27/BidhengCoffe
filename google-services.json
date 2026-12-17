@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "404934825881",
+    "project_id": "modul6-6e193",
+    "storage_bucket": "modul6-6e193.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:404934825881:android:13a68699232d6c076ba508",
+        "android_client_info": {
+          "package_name": "com.codelabmd6notif"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC1vtNDFhSClbQyj5Ewrwi8vIbOEs4BFBI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
