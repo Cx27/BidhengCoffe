@@ -44,7 +44,7 @@ interface OrderRecord {
 export default function OrdersHistoryScreen() {
   const router = useRouter();
   const { user, isGuest } = useAuth();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
 
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -147,6 +147,8 @@ export default function OrdersHistoryScreen() {
 
   const renderOrderItem = ({ item }: { item: OrderRecord }) => {
     const itemList = normalizeItems(item.items);
+    const orderStatus = (item.status || "LUNAS").toUpperCase();
+    const isCancelled = orderStatus === "DIBATALKAN";
     const totalAmount =
       item.total_amount ??
       itemList.reduce((acc, cur) => acc + cur.price * cur.quantity, 0);
@@ -173,9 +175,26 @@ export default function OrdersHistoryScreen() {
             </Text>
           </View>
 
-          <View style={styles.paidBadge}>
-            <Text style={styles.paidBadgeText}>
-              {(item.status || "LUNAS").toUpperCase()}
+          <View
+            style={[
+              styles.paidBadge,
+              {
+                backgroundColor: isCancelled
+                  ? isDark ? "#321D1A" : "#FEF2F2"
+                  : isDark ? "#183027" : "#ECFDF5",
+                borderColor: isCancelled
+                  ? isDark ? "#6B2727" : "#FECACA"
+                  : isDark ? "#285441" : "#A7F3D0",
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.paidBadgeText,
+                { color: isCancelled ? (isDark ? "#FCA5A5" : "#B91C1C") : isDark ? "#A7F3D0" : "#166534" },
+              ]}
+            >
+              {orderStatus}
             </Text>
           </View>
         </View>
@@ -253,7 +272,11 @@ export default function OrdersHistoryScreen() {
       ) : errorMsg ? (
         <View style={styles.centerBox}>
           <Text
-            style={{ color: "#DC2626", textAlign: "center", marginBottom: 12 }}
+            style={{
+              color: isDark ? "#FCA5A5" : "#B91C1C",
+              textAlign: "center",
+              marginBottom: 12,
+            }}
           >
             {errorMsg}
           </Text>
@@ -271,7 +294,12 @@ export default function OrdersHistoryScreen() {
           renderItem={renderOrderItem}
           contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
           }
           ListEmptyComponent={
             <View style={styles.centerBox}>
@@ -326,16 +354,28 @@ export default function OrdersHistoryScreen() {
         onRequestClose={() => setSelectedOrder(null)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: colors.cardBg, borderColor: colors.border },
+            ]}
+          >
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Struk Transaksi Resmi</Text>
+              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
+                Struk Transaksi Resmi
+              </Text>
               <Pressable onPress={() => setSelectedOrder(null)}>
-                <Ionicons name="close" size={24} color="#374151" />
+                <Ionicons name="close" size={24} color={colors.textSecondary} />
               </Pressable>
             </View>
 
-            <ScrollView style={styles.receiptPaper}>
-              <Text style={styles.receiptMono}>
+            <ScrollView
+              style={[
+                styles.receiptPaper,
+                { backgroundColor: isDark ? "#251F1B" : "#FAF9F6", borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.receiptMono, { color: colors.textPrimary }]}>
                 {selectedOrder
                   ? generateCafeReceiptText(mapToReceiptData(selectedOrder))
                   : ""}
@@ -370,7 +410,7 @@ const styles = StyleSheet.create({
   },
   backBtn: {
     padding: 8,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
   },
   headerTitle: { fontSize: 20, fontWeight: "800" },
@@ -382,8 +422,8 @@ const styles = StyleSheet.create({
     marginTop: 40,
   },
   card: {
-    borderRadius: 12,
-    padding: 14,
+    borderRadius: 16,
+    padding: 16,
     marginBottom: 12,
     borderWidth: 1,
   },
@@ -396,12 +436,12 @@ const styles = StyleSheet.create({
   receiptCode: { fontSize: 15, fontWeight: "800" },
   receiptDate: { fontSize: 12, marginTop: 2 },
   paidBadge: {
-    backgroundColor: "#DCFCE7",
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
+    borderWidth: 1,
   },
-  paidBadgeText: { color: "#166534", fontSize: 11, fontWeight: "800" },
+  paidBadgeText: { fontSize: 11, fontWeight: "800" },
   itemsPreview: { marginBottom: 10, gap: 3 },
   itemLine: { fontSize: 13 },
   cardFooter: {
@@ -418,7 +458,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 12,
   },
   viewReceiptBtnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 13 },
   modalOverlay: {
@@ -428,7 +468,7 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   modalCard: {
-    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
     borderRadius: 16,
     padding: 16,
     maxHeight: "82%",
@@ -439,20 +479,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 12,
   },
-  modalTitle: { fontSize: 17, fontWeight: "800", color: "#111827" },
+  modalTitle: { fontSize: 17, fontWeight: "800" },
   receiptPaper: {
-    backgroundColor: "#F9FAFB",
-    borderRadius: 10,
+    borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderColor: "#E5E7EB",
     marginBottom: 14,
   },
   receiptMono: {
     fontFamily: "monospace",
     fontSize: 12,
     lineHeight: 18,
-    color: "#111827",
   },
   shareBtn: {
     flexDirection: "row",
@@ -460,7 +497,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     paddingVertical: 12,
-    borderRadius: 10,
+    borderRadius: 14,
   },
   shareBtnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 15 },
 });

@@ -12,11 +12,14 @@ import {
   TextInput,
   View
 } from "react-native";
+import { useTheme } from "../context/ThemeContext";
 
 type DeliveryType = "Delivery" | "Pick-up";
 const DELIVERY_TYPES: DeliveryType[] = ["Delivery", "Pick-up"];
 
 export default function CheckoutAddressScreen() {
+  const { colors, isDark } = useTheme();
+  const styles = createStyles(colors, isDark);
   const {
     delivery,
     locationLoading,
@@ -150,7 +153,13 @@ export default function CheckoutAddressScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentContainerStyle={[
+        styles.container,
+        { flexGrow: 1, backgroundColor: colors.background },
+      ]}
+    >
       <Text style={styles.screenTitle}>Alamat Pengiriman</Text>
 
       {/* TAHAP 0: JENIS LAYANAN */}
@@ -209,6 +218,7 @@ export default function CheckoutAddressScreen() {
         <TextInput
           style={[styles.input, styles.multilineInput]}
           value={delivery.addressText}
+          placeholderTextColor={colors.textSecondary}
           onChangeText={(val) => {
             setAddressText(val);
             if (formError) setFormError(null);
@@ -223,6 +233,7 @@ export default function CheckoutAddressScreen() {
         <TextInput
           style={styles.input}
           value={delivery.landmarkNote}
+          placeholderTextColor={colors.textSecondary}
           onChangeText={setLandmarkNote}
           placeholder="Contoh: Kos kamar 6, gerbang besi hitam"
         />
@@ -350,6 +361,7 @@ export default function CheckoutAddressScreen() {
         <TextInput
           style={[styles.input, styles.multilineInput]}
           value={delivery.deliveryNote}
+          placeholderTextColor={colors.textSecondary}
           onChangeText={setDeliveryNote}
           placeholder="Contoh: Kurang gula, hubungi via chat saat sampai"
           multiline
@@ -405,15 +417,23 @@ export default function CheckoutAddressScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(
+  colors: ReturnType<typeof useTheme>["colors"],
+  isDark: boolean,
+) {
+  const inputBackground = isDark ? "#251F1B" : "#FAF9F6";
+  const secondaryBackground = isDark ? "#2A221E" : "#F3EFE8";
+  const danger = "#B91C1C";
+
+  return StyleSheet.create({
   container: { padding: 16, paddingBottom: 32, gap: 14 },
-  screenTitle: { fontSize: 20, fontWeight: "700", color: "#1C1917" },
+  screenTitle: { fontSize: 22, fontWeight: "800", color: colors.textPrimary },
   card: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
+    backgroundColor: colors.cardBg,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#E7E5E4",
-    padding: 14,
+    borderColor: colors.border,
+    padding: 16,
     gap: 10,
   },
   cardHeaderRow: {
@@ -421,45 +441,49 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
   },
-  cardTitle: { fontSize: 15, fontWeight: "700", color: "#7C2D12" },
-  helperText: { fontSize: 12, color: "#57534E" },
-  fieldLabel: { fontSize: 12, fontWeight: "600", color: "#292524" },
+  cardTitle: { fontSize: 15, fontWeight: "800", color: colors.textPrimary },
+  helperText: { fontSize: 12, lineHeight: 18, color: colors.textSecondary },
+  fieldLabel: { fontSize: 12, fontWeight: "700", color: colors.textPrimary },
   input: {
     borderWidth: 1,
-    borderColor: "#D6D3D1",
-    borderRadius: 10,
+    borderColor: colors.border,
+    borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: "#1C1917",
-    backgroundColor: "#FAFAF9",
+    color: colors.textPrimary,
+    backgroundColor: inputBackground,
   },
   multilineInput: { minHeight: 72, textAlignVertical: "top" },
   coordsBox: {
-    backgroundColor: "#F5F5F4",
-    borderRadius: 8,
-    padding: 10,
+    backgroundColor: inputBackground,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 12,
     gap: 4,
   },
-  coordLine: { fontSize: 12, color: "#292524" },
+  coordLine: { fontSize: 12, color: colors.textSecondary },
   toggleBtn: {
     flex: 1,
     borderWidth: 1,
-    borderColor: "#7C2D12",
-    borderRadius: 10,
-    paddingVertical: 11,
+    borderColor: colors.border,
+    borderRadius: 14,
+    paddingVertical: 13,
     alignItems: "center",
-    backgroundColor: "#FFF7ED",
+    backgroundColor: secondaryBackground,
   },
-  toggleBtnActive: { backgroundColor: "#7C2D12" },
-  toggleText: { color: "#7C2D12", fontSize: 13, fontWeight: "700" },
+  toggleBtnActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  toggleText: { color: colors.textPrimary, fontSize: 13, fontWeight: "700" },
   toggleTextActive: { color: "#FFFFFF" },
   permissionBox: { gap: 8 },
   cameraWrapper: {
     height: 300,
-    borderRadius: 12,
+    borderRadius: 16,
     overflow: "hidden",
-    backgroundColor: "#000000",
+    backgroundColor: colors.cardBg,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   cameraView: { flex: 1 },
   cameraControls: {
@@ -473,62 +497,66 @@ const styles = StyleSheet.create({
   ctrlBtn: {
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: "#292524",
+    borderRadius: 10,
+    backgroundColor: colors.primary,
   },
   ctrlBtnText: { color: "#FFFFFF", fontSize: 12, fontWeight: "600" },
-  captureBtn: { backgroundColor: "#EA580C" },
+  captureBtn: { backgroundColor: colors.accent },
   captureBtnText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
   previewBox: { gap: 10 },
   photoPreview: {
     width: "100%",
     height: 180,
-    borderRadius: 10,
-    backgroundColor: "#E7E5E4",
+    borderRadius: 14,
+    backgroundColor: inputBackground,
   },
   docBox: {
-    backgroundColor: "#FFFBEB",
+    backgroundColor: inputBackground,
     borderWidth: 1,
-    borderColor: "#FDE68A",
-    borderRadius: 10,
-    padding: 10,
+    borderColor: colors.border,
+    borderRadius: 14,
+    padding: 12,
     gap: 4,
   },
-  docLine: { fontSize: 12, color: "#1C1917" },
-  docUri: { fontSize: 11, color: "#57534E" },
+  docLine: { fontSize: 12, color: colors.textPrimary },
+  docUri: { fontSize: 11, color: colors.textSecondary },
   rowGap: { flexDirection: "row", alignItems: "center", gap: 10 },
   smallBtn: {
-    backgroundColor: "#7C2D12",
+    backgroundColor: secondaryBackground,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  smallBtnText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
+  smallBtnText: { color: colors.accent, fontSize: 12, fontWeight: "700" },
   secondaryBtn: {
     borderWidth: 1,
-    borderColor: "#7C2D12",
-    borderRadius: 10,
-    paddingVertical: 11,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingVertical: 12,
     paddingHorizontal: 14,
     alignItems: "center",
-    backgroundColor: "#FFF7ED",
+    backgroundColor: secondaryBackground,
   },
-  secondaryBtnText: { color: "#7C2D12", fontSize: 13, fontWeight: "700" },
+  secondaryBtnText: { color: colors.accent, fontSize: 13, fontWeight: "700" },
   dangerOutlineBtn: {
     borderWidth: 1,
-    borderColor: "#DC2626",
-    borderRadius: 8,
+    borderColor: isDark ? "#6B2727" : "#FECACA",
+    backgroundColor: isDark ? "#321D1A" : "#FEF2F2",
+    borderRadius: 12,
     paddingVertical: 8,
     paddingHorizontal: 12,
     alignItems: "center",
   },
-  dangerOutlineText: { color: "#DC2626", fontSize: 12, fontWeight: "600" },
+  dangerOutlineText: { color: isDark ? "#FCA5A5" : danger, fontSize: 12, fontWeight: "700" },
   primaryBtn: {
-    backgroundColor: "#7C2D12",
-    borderRadius: 12,
+    backgroundColor: colors.primary,
+    borderRadius: 14,
     paddingVertical: 14,
     alignItems: "center",
   },
   primaryBtnText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
-  errorText: { color: "#DC2626", fontSize: 12, fontWeight: "600" },
-});
+  errorText: { color: isDark ? "#FCA5A5" : danger, fontSize: 12, fontWeight: "600" },
+  });
+}
