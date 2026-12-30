@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Verifikasi Struk - Bidheng Coffee</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #F7F5F0;
+      color: #1F2937;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      min-height: 100vh;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: #FFFFFF;
+      border: 1px solid #E5E7EB;
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+    }
+    .brand { font-size: 13px; font-weight: 800; color: #7C2D12; letter-spacing: 0.6px; text-transform: uppercase; }
+    .badge {
+      display: inline-block;
+      margin-top: 12px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .badge.ok { background: #ECFDF5; color: #166534; }
+    .badge.used { background: #FEF3C7; color: #B45309; }
+    .badge.err { background: #FEF2F2; color: #B91C1C; }
+    h1 { margin: 12px 0 6px; font-size: 22px; line-height: 1.25; }
+    .sub { margin: 0 0 18px; font-size: 14px; color: #4B5563; line-height: 1.5; }
+    .receipt {
+      background: #FAF9F6;
+      border: 1px dashed #D6C7B7;
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 18px;
+      font-size: 13px;
+    }
+    .row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+    .label { color: #6B7280; }
+    .val { font-weight: 700; text-align: right; }
+    .divider { border-top: 1px dashed #D6C7B7; margin: 8px 0; }
+    .total { font-size: 16px; color: #7C2D12; font-weight: 800; }
+    .btn {
+      display: block;
+      text-align: center;
+      text-decoration: none;
+      background: #7C2D12;
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 14px;
+      padding: 13px 16px;
+      border-radius: 12px;
+    }
+    .footer { margin-top: 14px; text-align: center; font-size: 11px; color: #6B7280; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">Bidheng Coffee &bull; Malang</div>
+    <div id="badge" class="badge ok">TERVERIFIKASI</div>
+    <h1 id="title">Pembayaran Berhasil</h1>
+    <p id="sub" class="sub">Struk resmi pesananmu sudah terverifikasi otomatis.</p>
+
+    <div id="receiptBox" class="receipt" style="display:none">
+      <div class="row"><span class="label">Kode Struk</span><span id="rCode" class="val">-</span></div>
+      <div class="row"><span class="label">Pelanggan</span><span id="rName" class="val">-</span></div>
+      <div class="row"><span class="label">Metode</span><span id="rMethod" class="val">-</span></div>
+      <div class="row"><span class="label">Layanan</span><span id="rType" class="val">-</span></div>
+      <div class="row"><span class="label">Status</span><span id="rStatus" class="val">-</span></div>
+      <div class="divider"></div>
+      <div class="row"><span class="label">Total Bayar</span><span id="rTotal" class="val total">-</span></div>
+    </div>
+
+    <a class="btn" href="https://github.com/Cx27/BidhengCoffe" target="_blank" rel="noopener noreferrer">
+      Lihat Source Code di GitHub
+    </a>
+    <div class="footer">Verifikasi QR otomatis sekali pakai &bull; BidhengCoffe</div>
+  </div>
+
+  <script>
+    const p = new URLSearchParams(window.location.search);
+    const state = (p.get("state") || "ok").toLowerCase();
+    const code = p.get("code") || "-";
+    const name = p.get("name") || "Pelanggan Bidheng";
+    const method = p.get("method") || "-";
+    const type = p.get("type") || "-";
+    const total = p.get("total") || "";
+    const status = p.get("status") || "LUNAS";
+
+    const badge = document.getElementById("badge");
+    const title = document.getElementById("title");
+    const sub = document.getElementById("sub");
+    const box = document.getElementById("receiptBox");
+
+    if (state === "used") {
+      badge.className = "badge used";
+      badge.textContent = "SUDAH DIGUNAKAN";
+      title.textContent = "QR Sudah Pernah Di-scan";
+      sub.textContent = `Pesanan ${code} sudah berstatus LUNAS. Kode QR ini hanya berlaku sekali pakai.`;
+    } else if (state === "expired") {
+      badge.className = "badge err";
+      badge.textContent = "KEDALUWARSA";
+      title.textContent = "QR Code Kedaluwarsa";
+      sub.textContent = `Batas waktu pembayaran untuk ${code} sudah habis. Silakan buat pesanan baru.`;
+    } else if (state === "invalid") {
+      badge.className = "badge err";
+      badge.textContent = "TIDAK VALID";
+      title.textContent = "QR Tidak Valid";
+      sub.textContent = "Token verifikasi tidak cocok atau pesanan tidak ditemukan.";
+    } else {
+      badge.className = "badge ok";
+      badge.textContent = "LUNAS";
+      title.textContent = "Pembayaran Berhasil!";
+      sub.textContent = `Pesanan ${code} sudah diverifikasi dan sedang disiapkan.`;
+      box.style.display = "block";
+      document.getElementById("rCode").textContent = code;
+      document.getElementById("rName").textContent = name;
+      document.getElementById("rMethod").textContent = method;
+      document.getElementById("rType").textContent = type;
+      document.getElementById("rStatus").textContent = status;
+      document.getElementById("rTotal").textContent = total
+        ? "Rp " + Number(total).toLocaleString("id-ID")
+        : "-";
+    }
+  </script>
+</body>
+</html>
