@@ -19,23 +19,23 @@ interface ThemeContextType {
 }
 
 const lightColors = {
-  background: "#F9FAFB",
+  background: "#F7F5F0",
   cardBg: "#FFFFFF",
-  textPrimary: "#1F2937",
-  textSecondary: "#4B5563",
-  primary: "#7C2D12",
-  accent: "#D97706",
-  border: "#E5E7EB",
+  textPrimary: "#1E1815",
+  textSecondary: "#78716C",
+  primary: "#3E2723",
+  accent: "#9E7256",
+  border: "#E7E2D9",
 };
 
 const darkColors = {
-  background: "#121212",
-  cardBg: "#1E1E1E",
-  textPrimary: "#F9FAFB",
-  textSecondary: "#9CA3AF",
-  primary: "#9A3412",
-  accent: "#F59E0B",
-  border: "#374151",
+  background: "#14110F",
+  cardBg: "#1E1916",
+  textPrimary: "#F5F2EC",
+  textSecondary: "#A8A29E",
+  primary: "#9E7256",
+  accent: "#D4A373",
+  border: "#2E2723",
 };
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);

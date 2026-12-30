@@ -1,27 +1,28 @@
+import { QrPaymentCard } from "@/components/QrPaymentCard";
+import { useAuth } from "@/context/AuthContext";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
-    ActivityIndicator,
-    FlatList,
-    Modal,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    Share,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  FlatList,
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
 
-import { useAuth } from "@/context/AuthContext";
 import { supabase } from "../lib/supabase";
 import {
-    buildReceiptCode,
-    formatRupiah,
-    generateCafeReceiptText,
-    ReceiptItem,
-    ReceiptOrderData,
+  buildReceiptCode,
+  formatRupiah,
+  generateCafeReceiptText,
+  ReceiptItem,
+  ReceiptOrderData,
 } from "../utils/receiptGenerator";
 import { useTheme } from "./context/ThemeContext";
 
@@ -38,13 +39,15 @@ interface OrderRecord {
   address?: string | null;
   notes?: string | null;
   status?: string | null;
+  qr_token?: string | null;
+  qr_expires_at?: string | null;
   created_at?: string | null;
 }
 
 export default function OrdersHistoryScreen() {
   const router = useRouter();
   const { user, isGuest } = useAuth();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
 
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -83,6 +86,15 @@ export default function OrdersHistoryScreen() {
     void fetchOrdersHistory();
   }, [fetchOrdersHistory]);
 
+  // Sinkronkan selectedOrder jika daftar orders di-refresh
+  useEffect(() => {
+    if (!selectedOrder) return;
+    const latest = orders.find((o) => o.id === selectedOrder.id);
+    if (latest && latest.status !== selectedOrder.status) {
+      setSelectedOrder(latest);
+    }
+  }, [orders, selectedOrder]);
+
   const onRefresh = () => {
     setRefreshing(true);
     void fetchOrdersHistory();
@@ -104,6 +116,13 @@ export default function OrdersHistoryScreen() {
       quantity: Number(entry?.quantity ?? 1),
       price: Number(entry?.price ?? entry?.product?.price ?? 0),
     }));
+  };
+
+  const canShowQrForOrder = (record: OrderRecord | null): boolean => {
+    if (!record) return false;
+    const status = (record.status || "pending").toUpperCase();
+    const isCod = (record.payment_method || "").toUpperCase().includes("COD");
+    return status === "PENDING" && !isCod && Boolean(record.qr_token);
   };
 
   const mapToReceiptData = (record: OrderRecord): ReceiptOrderData => {
@@ -132,6 +151,9 @@ export default function OrdersHistoryScreen() {
         record.delivery_type || (record.address ? "Delivery" : "Pick-up"),
       address: record.address || undefined,
       notes: record.notes || undefined,
+      status: record.status || "pending",
+      qrToken: record.qr_token || null,
+      qrExpiresAt: record.qr_expires_at || null,
       createdAt: record.created_at || undefined,
     };
   };
@@ -147,9 +169,33 @@ export default function OrdersHistoryScreen() {
 
   const renderOrderItem = ({ item }: { item: OrderRecord }) => {
     const itemList = normalizeItems(item.items);
+    const orderStatus = (item.status || "PENDING").toUpperCase();
+    const isCancelled =
+      orderStatus === "DIBATALKAN" || orderStatus === "EXPIRED";
+    const isPending = orderStatus === "PENDING";
+    const hasPendingQr = canShowQrForOrder(item);
+
     const totalAmount =
       item.total_amount ??
       itemList.reduce((acc, cur) => acc + cur.price * cur.quantity, 0);
+
+    const badgeColors = isCancelled
+      ? {
+          bg: isDark ? "#321D1A" : "#FEF2F2",
+          border: isDark ? "#6B2727" : "#FECACA",
+          text: isDark ? "#FCA5A5" : "#B91C1C",
+        }
+      : isPending
+        ? {
+            bg: isDark ? "#2F2414" : "#FFFBEB",
+            border: isDark ? "#78350F" : "#FDE68A",
+            text: isDark ? "#FCD34D" : "#B45309",
+          }
+        : {
+            bg: isDark ? "#183027" : "#ECFDF5",
+            border: isDark ? "#285441" : "#A7F3D0",
+            text: isDark ? "#A7F3D0" : "#166534",
+          };
 
     return (
       <View
@@ -173,9 +219,17 @@ export default function OrdersHistoryScreen() {
             </Text>
           </View>
 
-          <View style={styles.paidBadge}>
-            <Text style={styles.paidBadgeText}>
-              {(item.status || "LUNAS").toUpperCase()}
+          <View
+            style={[
+              styles.paidBadge,
+              {
+                backgroundColor: badgeColors.bg,
+                borderColor: badgeColors.border,
+              },
+            ]}
+          >
+            <Text style={[styles.paidBadgeText, { color: badgeColors.text }]}>
+              {orderStatus}
             </Text>
           </View>
         </View>
@@ -187,7 +241,7 @@ export default function OrdersHistoryScreen() {
                 key={`${item.id}-${idx}`}
                 style={[styles.itemLine, { color: colors.textSecondary }]}
               >
-                • {prod.name} ({prod.quantity}x) —{" "}
+                - {prod.name} ({prod.quantity}x) —{" "}
                 {formatRupiah(prod.price * prod.quantity)}
               </Text>
             ))
@@ -212,8 +266,14 @@ export default function OrdersHistoryScreen() {
             onPress={() => setSelectedOrder(item)}
             style={[styles.viewReceiptBtn, { backgroundColor: colors.primary }]}
           >
-            <Ionicons name="receipt-outline" size={15} color="#FFFFFF" />
-            <Text style={styles.viewReceiptBtnText}>Lihat Struk</Text>
+            <Ionicons
+              name={hasPendingQr ? "qr-code-outline" : "receipt-outline"}
+              size={15}
+              color="#FFFFFF"
+            />
+            <Text style={styles.viewReceiptBtnText}>
+              {hasPendingQr ? "Bayar / Struk" : "Lihat Struk"}
+            </Text>
           </Pressable>
         </View>
       </View>
@@ -253,7 +313,11 @@ export default function OrdersHistoryScreen() {
       ) : errorMsg ? (
         <View style={styles.centerBox}>
           <Text
-            style={{ color: "#DC2626", textAlign: "center", marginBottom: 12 }}
+            style={{
+              color: isDark ? "#FCA5A5" : "#B91C1C",
+              textAlign: "center",
+              marginBottom: 12,
+            }}
           >
             {errorMsg}
           </Text>
@@ -271,7 +335,12 @@ export default function OrdersHistoryScreen() {
           renderItem={renderOrderItem}
           contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
           }
           ListEmptyComponent={
             <View style={styles.centerBox}>
@@ -318,7 +387,7 @@ export default function OrdersHistoryScreen() {
         />
       )}
 
-      {/* MODAL PREVIEW STRUK RESMI DARI RIWAYAT */}
+      {/* MODAL PREVIEW STRUK + QR PEMBAYARAN */}
       <Modal
         visible={!!selectedOrder}
         transparent
@@ -326,20 +395,83 @@ export default function OrdersHistoryScreen() {
         onRequestClose={() => setSelectedOrder(null)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: colors.cardBg, borderColor: colors.border },
+            ]}
+          >
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Struk Transaksi Resmi</Text>
-              <Pressable onPress={() => setSelectedOrder(null)}>
-                <Ionicons name="close" size={24} color="#374151" />
+              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
+                {canShowQrForOrder(selectedOrder)
+                  ? "Pembayaran QR & Struk"
+                  : "Struk Transaksi Resmi"}
+              </Text>
+              <Pressable
+                onPress={() => {
+                  setSelectedOrder(null);
+                  void fetchOrdersHistory();
+                }}
+              >
+                <Ionicons name="close" size={24} color={colors.textSecondary} />
               </Pressable>
             </View>
 
-            <ScrollView style={styles.receiptPaper}>
-              <Text style={styles.receiptMono}>
-                {selectedOrder
-                  ? generateCafeReceiptText(mapToReceiptData(selectedOrder))
-                  : ""}
-              </Text>
+            <ScrollView style={{ flexShrink: 1 }}>
+              {selectedOrder && canShowQrForOrder(selectedOrder) && (
+                <View style={{ marginBottom: 12 }}>
+                  <QrPaymentCard
+                    orderId={selectedOrder.id}
+                    qrToken={selectedOrder.qr_token}
+                    qrExpiresAt={selectedOrder.qr_expires_at}
+                    paymentMethod={selectedOrder.payment_method || "QRIS"}
+                    status={selectedOrder.status || "pending"}
+                  />
+                  <Pressable
+                    onPress={() => void fetchOrdersHistory()}
+                    style={[
+                      styles.refreshModalBtn,
+                      {
+                        borderColor: colors.border,
+                        backgroundColor: isDark ? "#251F1B" : "#FAF9F6",
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="refresh-outline"
+                      size={15}
+                      color={colors.primary}
+                    />
+                    <Text
+                      style={{
+                        color: colors.primary,
+                        fontWeight: "700",
+                        fontSize: 13,
+                      }}
+                    >
+                      Cek Status Pembayaran
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
+
+              <View
+                style={[
+                  styles.receiptPaper,
+                  {
+                    backgroundColor: isDark ? "#251F1B" : "#FAF9F6",
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[styles.receiptMono, { color: colors.textPrimary }]}
+                >
+                  {selectedOrder
+                    ? generateCafeReceiptText(mapToReceiptData(selectedOrder))
+                    : ""}
+                </Text>
+              </View>
             </ScrollView>
 
             {selectedOrder && (
@@ -370,7 +502,7 @@ const styles = StyleSheet.create({
   },
   backBtn: {
     padding: 8,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
   },
   headerTitle: { fontSize: 20, fontWeight: "800" },
@@ -382,8 +514,8 @@ const styles = StyleSheet.create({
     marginTop: 40,
   },
   card: {
-    borderRadius: 12,
-    padding: 14,
+    borderRadius: 16,
+    padding: 16,
     marginBottom: 12,
     borderWidth: 1,
   },
@@ -396,12 +528,12 @@ const styles = StyleSheet.create({
   receiptCode: { fontSize: 15, fontWeight: "800" },
   receiptDate: { fontSize: 12, marginTop: 2 },
   paidBadge: {
-    backgroundColor: "#DCFCE7",
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
+    borderWidth: 1,
   },
-  paidBadgeText: { color: "#166534", fontSize: 11, fontWeight: "800" },
+  paidBadgeText: { fontSize: 11, fontWeight: "800" },
   itemsPreview: { marginBottom: 10, gap: 3 },
   itemLine: { fontSize: 13 },
   cardFooter: {
@@ -418,7 +550,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 12,
   },
   viewReceiptBtnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 13 },
   modalOverlay: {
@@ -428,10 +560,10 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   modalCard: {
-    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
     borderRadius: 16,
     padding: 16,
-    maxHeight: "82%",
+    maxHeight: "86%",
   },
   modalHeader: {
     flexDirection: "row",
@@ -439,20 +571,27 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 12,
   },
-  modalTitle: { fontSize: 17, fontWeight: "800", color: "#111827" },
+  modalTitle: { fontSize: 17, fontWeight: "800" },
+  refreshModalBtn: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 8,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
   receiptPaper: {
-    backgroundColor: "#F9FAFB",
-    borderRadius: 10,
+    borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderColor: "#E5E7EB",
     marginBottom: 14,
   },
   receiptMono: {
     fontFamily: "monospace",
     fontSize: 12,
     lineHeight: 18,
-    color: "#111827",
   },
   shareBtn: {
     flexDirection: "row",
@@ -460,7 +599,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     paddingVertical: 12,
-    borderRadius: 10,
+    borderRadius: 14,
   },
   shareBtnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 15 },
 });

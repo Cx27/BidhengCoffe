@@ -1,11 +1,16 @@
 import { Stack } from "expo-router";
+import { useTheme } from "../context/ThemeContext";
 
 export default function CheckoutLayout() {
+  const { colors } = useTheme();
+
   return (
     <Stack
       screenOptions={{
-        headerStyle: { backgroundColor: "#7C2D12" },
-        headerTintColor: "#FFFFFF",
+        headerStyle: { backgroundColor: colors.cardBg },
+        headerTintColor: colors.textPrimary,
+        headerShadowVisible: false,
+        contentStyle: { backgroundColor: colors.background },
       }}
     >
       <Stack.Screen name="address" options={{ title: "Alamat Pengiriman" }} />

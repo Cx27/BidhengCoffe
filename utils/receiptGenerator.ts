@@ -17,11 +17,24 @@ export interface ReceiptOrderData {
   deliveryType: "Delivery" | "Pick-up" | string;
   address?: string;
   notes?: string;
+  status?: string;
+  qrToken?: string | null;
+  qrExpiresAt?: string | null;
   createdAt?: string;
 }
 
 export const formatRupiah = (amount: number): string => {
   return `Rp ${Number(amount || 0).toLocaleString("id-ID")}`;
+};
+
+export const formatReceiptStatusLabel = (status?: string | null): string => {
+  const norm = String(status ?? "pending")
+    .trim()
+    .toLowerCase();
+  if (norm === "lunas" || norm === "paid") return "LUNAS (PAID)";
+  if (norm === "completed" || norm === "selesai") return "SELESAI";
+  if (norm === "expired" || norm === "kedaluwarsa") return "KEDALUWARSA";
+  return "MENUNGGU PEMBAYARAN (PENDING)";
 };
 
 export const buildReceiptCode = (order?: {
@@ -74,7 +87,7 @@ export const generateCafeReceiptText = (order: ReceiptOrderData): string => {
     ...(deliveryFee > 0 ? [`Ongkir    : ${formatRupiah(deliveryFee)}`] : []),
     ...(tax > 0 ? [`PB1 (10%) : ${formatRupiah(tax)}`] : []),
     `TOTAL     : ${formatRupiah(order.totalAmount)}`,
-    "Status    : LUNAS (PAID)",
+    `Status    : ${formatReceiptStatusLabel(order.status)}`,
     "========================================",
     order.notes
       ? `Catatan   : ${order.notes}\n----------------------------------------`
@@ -136,7 +149,7 @@ export const generateCafeReceiptHTML = (order: ReceiptOrderData): string => {
           </div>
         </div>
         <p style="text-align:center; font-size:11px; margin-top:20px; color:#555;">
-          STATUS: LUNAS • Terima kasih sudah ngopi!
+          STATUS: ${formatReceiptStatusLabel(order.status)} • Terima kasih sudah ngopi!
         </p>
       </body>
     </html>

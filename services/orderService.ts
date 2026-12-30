@@ -19,6 +19,8 @@ export interface CoffeeOrder {
   address?: string | null;
   notes?: string | null;
   status: OrderStatus | string;
+  qr_token?: string | null;
+  qr_expires_at?: string | null;
   created_at: string;
 }
 
@@ -34,6 +36,8 @@ export interface CreateCoffeeOrderInput {
   address?: string | null;
   notes?: string | null;
   status?: OrderStatus | string;
+  qrToken?: string | null;
+  qrExpiresAt?: string | null;
 }
 
 // READ: Ambil pesanan milik user yang login (dilindungi RLS + filter user_id)
@@ -84,7 +88,9 @@ export async function createCoffeeOrder(
     delivery_type: input.deliveryType || "Pick-up",
     address: input.address ?? null,
     notes: input.notes ?? null,
-    status: input.status ?? "LUNAS",
+    status: input.status ?? "pending",
+    qr_token: input.qrToken ?? null,
+    qr_expires_at: input.qrExpiresAt ?? null,
   };
 
   if (input.userId) {
