@@ -1,6 +1,6 @@
 import { useTheme } from "@/app/context/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 
 const VERIFY_QR_BASE_URL =
@@ -12,6 +12,7 @@ interface QrPaymentCardProps {
   qrExpiresAt?: string | null;
   status?: string | null;
   paymentMethod?: string | null;
+  onExpired?: () => void;
 }
 
 function formatCountdown(msLeft: number): string {
@@ -27,9 +28,11 @@ export function QrPaymentCard({
   qrExpiresAt,
   status,
   paymentMethod,
+  onExpired,
 }: QrPaymentCardProps) {
   const { colors, isDark } = useTheme();
   const [now, setNow] = useState(() => Date.now());
+  const expiredNotifiedRef = useRef(false);
 
   const statusNorm = String(status ?? "pending")
     .trim()
@@ -50,16 +53,33 @@ export function QrPaymentCard({
     return Number.isNaN(parsed) ? null : parsed;
   }, [qrExpiresAt]);
 
+  const msLeft = expiresMs ? expiresMs - now : 0;
+  const isExpired = Boolean(expiresMs && msLeft <= 0);
+
+  useEffect(() => {
+    expiredNotifiedRef.current = false;
+  }, [orderId, qrToken]);
+
   useEffect(() => {
     if (isPaid || isCod || !expiresMs) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [isPaid, isCod, expiresMs]);
 
-  if (isCod || !qrToken || isPaid) return null;
+  useEffect(() => {
+    if (
+      !isPaid &&
+      !isCod &&
+      qrToken &&
+      isExpired &&
+      !expiredNotifiedRef.current
+    ) {
+      expiredNotifiedRef.current = true;
+      onExpired?.();
+    }
+  }, [isPaid, isCod, qrToken, isExpired, onExpired]);
 
-  const msLeft = expiresMs ? expiresMs - now : 0;
-  const isExpired = Boolean(expiresMs && msLeft <= 0);
+  if (isCod || !qrToken || isPaid) return null;
 
   const verifyUrl = `${VERIFY_QR_BASE_URL}?orderId=${encodeURIComponent(orderId)}&token=${encodeURIComponent(qrToken)}`;
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=${encodeURIComponent(verifyUrl)}`;

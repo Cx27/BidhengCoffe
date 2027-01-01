@@ -51,5 +51,6 @@ example
 google-services.json
 GoogleService-Info.plist
 modul6demo-9e763-firebase-adminsdk-fbsvc-627f028ef4.json
-*-firebase-adminsdk-*.json*firebase-adminsdk*.json
+*-firebase-adminsdk-*.json
+*firebase-adminsdk*.json
 supabase/.temp/
