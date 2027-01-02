@@ -21,6 +21,7 @@ import {
 } from "react-native";
 import {
   buildReceiptCode,
+  formatRupiah,
   generateCafeReceiptText,
   ReceiptOrderData,
 } from "../../utils/receiptGenerator";
@@ -134,7 +135,7 @@ export default function ConfirmationScreen() {
     } else if (!isPaid && orderData.qrToken) {
       void sendInstantNotification(
         "Menunggu Pembayaran",
-        `Scan QR pada struk ${receiptCode} sebelum waktu habis untuk verifikasi otomatis.`,
+        `Scan QR pada pesanan ${receiptCode} sebelum waktu habis untuk verifikasi otomatis.`,
         { screen: "/orders", orderId: orderData.id },
       ).catch((err) => console.warn("Gagal mengirim notif pending:", err));
     }
@@ -188,7 +189,7 @@ export default function ConfirmationScreen() {
     if (!receiptText) return;
     await Share.share({
       message: receiptText,
-      title: `Struk Bidheng Coffe #${orderData?.id?.slice(0, 8)}`,
+      title: `Struk Bidheng Coffee #${orderData?.id?.slice(0, 8)}`,
     });
   };
 
@@ -230,13 +231,13 @@ export default function ConfirmationScreen() {
       </Text>
       <Text style={styles.subtitle}>
         {isWaitingQrPayment
-          ? "Scan QR Code di bawah untuk verifikasi otomatis. Status akan berubah ke LUNAS setelah berhasil discan."
-          : "Struk dibuat otomatis sebagai bukti transaksi resmi Bidheng Coffe."}
+          ? "Scan QR Code di bawah untuk verifikasi otomatis. Struk akan muncul setelah pembayaran LUNAS."
+          : "Struk dibuat otomatis sebagai bukti transaksi resmi Bidheng Coffee."}
       </Text>
 
-      {/* Kartu QR Payment (hanya tampil untuk QRIS / Transfer Bank yang masih pending) */}
+      {/* Saat menunggu pembayaran QR: hanya tampilkan QR + Nominal yang harus dibayar */}
       {orderData && isWaitingQrPayment && (
-        <View style={{ marginBottom: 14 }}>
+        <View style={{ marginBottom: 18 }}>
           <QrPaymentCard
             orderId={orderData.id}
             qrToken={orderData.qrToken}
@@ -245,6 +246,17 @@ export default function ConfirmationScreen() {
             status={liveStatus}
             onExpired={() => setIsQrExpired(true)}
           />
+
+          <View style={styles.amountCard}>
+            <Text style={styles.amountLabel}>Total yang Harus Dibayar</Text>
+            <Text style={styles.amountValue}>
+              {formatRupiah(Number(orderData.totalAmount ?? 0))}
+            </Text>
+            <Text style={styles.amountMeta}>
+              {buildReceiptCode({ id: orderData.id })} •{" "}
+              {orderData.paymentMethod}
+            </Text>
+          </View>
 
           <TouchableOpacity
             style={styles.refreshStatusBtn}
@@ -267,28 +279,34 @@ export default function ConfirmationScreen() {
         </View>
       )}
 
-      {/* Kertas Struk Ala Cafe */}
-      <View style={styles.receiptPaper}>
-        <Text style={styles.receiptMono}>
-          {receiptText || "Memuat rincian transaksi..."}
-        </Text>
-      </View>
+      {/* Struk & tombol bagikan baru muncul setelah pembayaran terverifikasi / COD */}
+      {!isWaitingQrPayment && (
+        <>
+          <View style={styles.receiptPaper}>
+            <Text style={styles.receiptMono}>
+              {receiptText || "Memuat rincian transaksi..."}
+            </Text>
+          </View>
 
-      {/* Tombol batal pengingat spesifik (pola Codelab 2) */}
-      {pickupNotifId && (
-        <TouchableOpacity
-          style={styles.cancelNotifBtn}
-          onPress={() => void handleCancelPickupReminder()}
-        >
-          <Text style={styles.cancelNotifBtnText}>
-            Batalkan Pengingat Pesanan Siap
-          </Text>
-        </TouchableOpacity>
+          {pickupNotifId && (
+            <TouchableOpacity
+              style={styles.cancelNotifBtn}
+              onPress={() => void handleCancelPickupReminder()}
+            >
+              <Text style={styles.cancelNotifBtnText}>
+                Batalkan Pengingat Pesanan Siap
+              </Text>
+            </TouchableOpacity>
+          )}
+
+          <TouchableOpacity
+            style={styles.primaryBtn}
+            onPress={handleShareReceipt}
+          >
+            <Text style={styles.primaryBtnText}>Bagikan / Simpan Struk</Text>
+          </TouchableOpacity>
+        </>
       )}
-
-      <TouchableOpacity style={styles.primaryBtn} onPress={handleShareReceipt}>
-        <Text style={styles.primaryBtnText}>Bagikan / Simpan Struk</Text>
-      </TouchableOpacity>
 
       <TouchableOpacity
         style={styles.secondaryBtn}
@@ -314,7 +332,13 @@ function createStyles(
   const danger = isDark ? "#FCA5A5" : "#B91C1C";
 
   return StyleSheet.create({
-    container: { padding: 20, backgroundColor: colors.background, flexGrow: 1 },
+    container: {
+      padding: 20,
+      paddingTop: 28,
+      paddingBottom: 36,
+      backgroundColor: colors.background,
+      flexGrow: 1,
+    },
     badge: {
       alignSelf: "center",
       paddingHorizontal: 14,
@@ -336,13 +360,40 @@ function createStyles(
       marginTop: 4,
       marginBottom: 18,
     },
+    amountCard: {
+      marginTop: 12,
+      paddingVertical: 14,
+      paddingHorizontal: 16,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.cardBg,
+      alignItems: "center",
+      gap: 4,
+    },
+    amountLabel: {
+      fontSize: 12,
+      fontWeight: "600",
+      color: colors.textSecondary,
+    },
+    amountValue: {
+      fontSize: 26,
+      fontWeight: "800",
+      color: colors.primary,
+      fontVariant: ["tabular-nums"],
+    },
+    amountMeta: {
+      fontSize: 11.5,
+      fontWeight: "600",
+      color: colors.textSecondary,
+    },
     refreshStatusBtn: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: 6,
       marginTop: 10,
-      paddingVertical: 10,
+      paddingVertical: 11,
       borderRadius: 12,
       borderWidth: 1,
       borderColor: colors.border,

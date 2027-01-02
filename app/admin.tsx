@@ -1,33 +1,34 @@
+// app/admin.tsx
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-    ActivityIndicator,
-    Alert,
-    FlatList,
-    Platform,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    useWindowDimensions,
-    View,
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
 } from "react-native";
 
 import { useAuth } from "@/context/AuthContext";
 import { supabase } from "@/lib/supabase";
 import {
-    CoffeeOrder,
-    fetchCoffeeOrders,
-    OrderStatus,
-    updateCoffeeOrderStatus,
+  CoffeeOrder,
+  fetchCoffeeOrders,
+  OrderStatus,
+  updateCoffeeOrderStatus,
 } from "@/services/orderService";
 import {
-    buildReceiptCode,
-    formatRupiah,
-    ReceiptItem,
+  buildReceiptCode,
+  formatRupiah,
+  ReceiptItem,
 } from "@/utils/receiptGenerator";
 import { useTheme } from "./context/ThemeContext";
 
@@ -162,6 +163,48 @@ export default function AdminDashboardScreen() {
     }
     loadAllOrders();
   }, [authLoading, isAdmin, loadAllOrders]);
+
+  // Supabase Realtime: otomatis perbarui daftar saat ada INSERT / UPDATE / DELETE
+  useEffect(() => {
+    if (authLoading || !isAdmin) return;
+
+    const channel = supabase
+      .channel("admin-coffee-orders-realtime")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "coffee_orders",
+        },
+        (payload) => {
+          if (payload.eventType === "INSERT" && payload.new) {
+            const newOrder = payload.new as CoffeeOrder;
+            setOrders((prev) => {
+              if (prev.some((row) => row.id === newOrder.id)) return prev;
+              return [newOrder, ...prev];
+            });
+          } else if (payload.eventType === "UPDATE" && payload.new) {
+            const updatedOrder = payload.new as CoffeeOrder;
+            setOrders((prev) =>
+              prev.map((row) =>
+                row.id === updatedOrder.id ? { ...row, ...updatedOrder } : row,
+              ),
+            );
+          } else if (payload.eventType === "DELETE" && payload.old) {
+            const deletedId = (payload.old as { id?: string }).id;
+            if (deletedId) {
+              setOrders((prev) => prev.filter((row) => row.id !== deletedId));
+            }
+          }
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [authLoading, isAdmin]);
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);

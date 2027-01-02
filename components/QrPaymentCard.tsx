@@ -1,7 +1,20 @@
+// components/QrPaymentCard.tsx
 import { useTheme } from "@/app/context/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
+import { File, Paths } from "expo-file-system";
+import { Asset, requestPermissionsAsync } from "expo-media-library";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  Linking,
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 
 const VERIFY_QR_BASE_URL =
   "https://nneotdepslpnxejrfoad.supabase.co/functions/v1/verify-qr";
@@ -32,6 +45,8 @@ export function QrPaymentCard({
 }: QrPaymentCardProps) {
   const { colors, isDark } = useTheme();
   const [now, setNow] = useState(() => Date.now());
+  const [downloading, setDownloading] = useState(false);
+  const [saved, setSaved] = useState(false);
   const expiredNotifiedRef = useRef(false);
 
   const statusNorm = String(status ?? "pending")
@@ -58,6 +73,7 @@ export function QrPaymentCard({
 
   useEffect(() => {
     expiredNotifiedRef.current = false;
+    setSaved(false);
   }, [orderId, qrToken]);
 
   useEffect(() => {
@@ -83,6 +99,55 @@ export function QrPaymentCard({
 
   const verifyUrl = `${VERIFY_QR_BASE_URL}?orderId=${encodeURIComponent(orderId)}&token=${encodeURIComponent(qrToken)}`;
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=${encodeURIComponent(verifyUrl)}`;
+  const qrDownloadUrl = `https://api.qrserver.com/v1/create-qr-code/?size=600x600&margin=24&data=${encodeURIComponent(verifyUrl)}`;
+
+  const handleDownloadQr = async () => {
+    if (downloading || isExpired) return;
+
+    if (Platform.OS === "web") {
+      await Linking.openURL(qrDownloadUrl);
+      return;
+    }
+
+    setDownloading(true);
+    try {
+      const permission = await requestPermissionsAsync(true);
+      if (!permission.granted) {
+        Alert.alert(
+          "Izin Ditolak",
+          "Izinkan akses foto/media agar kode QR dapat disimpan ke galeri.",
+        );
+        return;
+      }
+
+      const safeOrderId = String(orderId).replace(/[^a-zA-Z0-9_-]/g, "");
+      const destination = new File(
+        Paths.cache,
+        `bidheng-qr-${safeOrderId || "order"}.png`,
+      );
+
+      if (destination.exists) {
+        destination.delete();
+      }
+
+      const downloadedFile = await File.downloadFileAsync(
+        qrDownloadUrl,
+        destination,
+      );
+      await Asset.create(downloadedFile.uri);
+
+      setSaved(true);
+      Alert.alert("QR Tersimpan", "Kode QR berhasil disimpan.");
+    } catch (err) {
+      console.warn("Gagal menyimpan QR:", err);
+      Alert.alert(
+        "Gagal Menyimpan QR",
+        "Pastikan koneksi internet stabil dan izin penyimpanan sudah aktif, lalu coba lagi.",
+      );
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <View
@@ -145,13 +210,60 @@ export function QrPaymentCard({
       </View>
 
       {!isExpired ? (
-        <View style={styles.qrFrame}>
-          <Image
-            source={{ uri: qrImageUrl }}
-            style={styles.qrImage}
-            resizeMode="contain"
-          />
-        </View>
+        <>
+          <View style={styles.qrFrame}>
+            <Image
+              source={{ uri: qrImageUrl }}
+              style={styles.qrImage}
+              resizeMode="contain"
+            />
+          </View>
+
+          <TouchableOpacity
+            style={[
+              styles.downloadBtn,
+              {
+                backgroundColor: saved
+                  ? isDark
+                    ? "#143523"
+                    : "#ECFDF5"
+                  : isDark
+                    ? "#2A2421"
+                    : "#F3F4F6",
+                borderColor: saved
+                  ? isDark
+                    ? "#166534"
+                    : "#A7F3D0"
+                  : colors.border,
+              },
+            ]}
+            onPress={handleDownloadQr}
+            disabled={downloading}
+            activeOpacity={0.8}
+          >
+            {downloading ? (
+              <ActivityIndicator size="small" color={colors.textPrimary} />
+            ) : (
+              <Ionicons
+                name={saved ? "checkmark-circle-outline" : "download-outline"}
+                size={18}
+                color={saved ? "#16A34A" : colors.textPrimary}
+              />
+            )}
+            <Text
+              style={[
+                styles.downloadText,
+                { color: saved ? "#16A34A" : colors.textPrimary },
+              ]}
+            >
+              {downloading
+                ? "Menyimpan QR..."
+                : saved
+                  ? "QR Tersimpan di Galeri"
+                  : "Simpan QR ke Galeri"}
+            </Text>
+          </TouchableOpacity>
+        </>
       ) : (
         <View
           style={[
@@ -199,6 +311,22 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   qrImage: { width: 200, height: 200 },
+  downloadBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    marginTop: 4,
+    width: "100%",
+  },
+  downloadText: {
+    fontSize: 13.5,
+    fontWeight: "700",
+  },
   expiredBox: {
     width: "100%",
     paddingVertical: 22,
