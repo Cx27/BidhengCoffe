@@ -1,15 +1,15 @@
 import * as Notifications from "expo-notifications";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef } from "react";
-import { ActivityIndicator, Platform, StyleSheet, View } from "react-native";
+import { Platform } from "react-native";
 
-import { AnimatedSplashOverlay } from "@/components/animated-icon";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { registerForPushNotificationsAsync } from "@/lib/notificationService";
 import { supabase } from "@/lib/supabase";
 import { CartProvider, DeliveryProvider } from "./context/CartContext";
-import { ThemeProvider } from "./context/ThemeContext";
+import { ThemeProvider, useTheme } from "./context/ThemeContext";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -28,6 +28,7 @@ if (Platform.OS !== "web") {
 
 function RootLayoutNav() {
   const { session, isLoading, isGuest, isAdmin } = useAuth();
+  const { colors, isDark } = useTheme();
   const segments = useSegments();
   const router = useRouter();
 
@@ -107,6 +108,15 @@ function RootLayoutNav() {
     }
   }, [hasAccess, isAdmin, isLoading, segments, router]);
 
+  // Tutup native splash screen secara konsisten setelah sesi selesai dicek
+  useEffect(() => {
+    if (isLoading) return;
+    const timer = setTimeout(() => {
+      void SplashScreen.hideAsync();
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [isLoading]);
+
   // Simpan ExponentPushToken Customer ke Supabase saat login (khusus Android/iOS)
   useEffect(() => {
     if (Platform.OS === "web" || !session?.user?.id || isAdmin) return;
@@ -173,17 +183,18 @@ function RootLayoutNav() {
   }, [routeFromNotificationData]);
 
   if (isLoading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#ffffff" />
-      </View>
-    );
+    return null;
   }
 
   return (
     <>
-      <AnimatedSplashOverlay />
-      <Stack screenOptions={{ headerShown: false }}>
+      <StatusBar style={isDark ? "light" : "dark"} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.background },
+        }}
+      >
         <Stack.Screen name="(auth)/login" options={{ headerShown: false }} />
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="admin" options={{ headerShown: false }} />
@@ -194,10 +205,7 @@ function RootLayoutNav() {
           name="checkout"
           options={{ presentation: "modal", headerShown: false }}
         />
-        <Stack.Screen
-          name="products/[id]"
-          options={{ headerShown: true, title: "Detail Produk" }}
-        />
+        <Stack.Screen name="products/[id]" options={{ headerShown: false }} />
       </Stack>
     </>
   );
@@ -216,12 +224,3 @@ export default function RootLayout() {
     </AuthProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    backgroundColor: "#000000",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-});
